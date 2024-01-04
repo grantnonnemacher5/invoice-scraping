@@ -13,7 +13,7 @@ For starters, I will provide you with a few options for utility web sites to wor
 Do your work on per-vendor feature branches. Open PR's into `main` when they are ready for review.
 
 ### Script requirements
-1. **Please sleep() often!** It's important that we retain our account access and don't get flagged or punished by a utility provider. Try to look as normal and innocuous as possible. [This plugin](https://www.npmjs.com/package/puppeteer-extra-plugin-stealth) looks good. Check it out and use it if you like.
+1. **Please sleep() often!** It's important that we retain our account access and don't get flagged or punished by a utility provider. Try to look as normal and innocuous as possible. [This plugin](https://www.npmjs.com/package/puppeteer-extra-plugin-stealth) looks promising and simple enough to use. Check it out and use it if you like.
 2. You are receiving one set of credentials, but the actual implementation will be looping through many sets of credentials. Make sure you log out when you are done so that this looping can take place. I will upload a sample here so you can get an idea for the structure.
 
 Maybe not necessary, but worth mentioning that some sites that make it difficult to access a pdf's URL directly, I have wrangled by applying the [default pdf behavior in my Chrome profile](https://support.google.com/chrome/answer/95759?hl=en&co=GENIE.Platform%3DDesktop#zippy=%2Cchange-default-pdf-download-permissions) to automatically download, rather than open in browser, a pdf. You can see how I apply my profile settings using the `userDataDir` parameter in `AtmosEnergy-scrape-ongoing.js`.
