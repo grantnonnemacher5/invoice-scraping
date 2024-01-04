@@ -1,1 +1,18 @@
-# invoice-scraping
+# EP Invoice Scraping
+
+This repo contains a collection of scrapers for various utility company web sites. 
+
+## How to contribute
+
+For starters, I will provide you with a few options for utility web sites to work on. Eventually, there will be a backlog for you to work through.
+
+### Onboarding a new vendor
+1. Create a new folder name "VendorName" stylized in title case, no spaces, no punctuation. Create a script inside this folder named eg `<VendorName>-scrape-ongoing.js`.
+2. Write the scraper script such that it retrieves the most recent invoice for each available account, and saves to the `pdfs/` directory with the naming convention eg `<VendorName>_<AcctNum>_<InvoiceDate>_<InvoiceNumber>.pdf`. Sometimes Invoice Date may not be readily available, in which case you should look for some other bill identifier. Dates should always be formateed YYYYMMDD. Invoice date may not be available on some web sites. If it is not, use the Due Date. If neither is available, you can omit this from the file name. Invoice Number also may not be available, but deliver whenever possible.
+
+#### Future Plans
+In future, it would be nice to
+1. Detect scraper status and flag as needing attention when bills are no longer found
+2. Download an account's entire history from a utility with the syntax eg `node get-xcel-history.js <acctNum>` 
+3. Detect when credentials don't work and mark our accounts with the billing_status "Login Issue"
+
