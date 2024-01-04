@@ -1,0 +1,114 @@
+require("dotenv").config()
+const fs = require('fs').promises;
+const {formatDateToYYYYMMDD} = require("../helpers/dateHelpers")
+const db = require("./data/dw-config")
+const {arrayUniq} = require("./helpers/arrayHelpers")
+const {sleep} = require("../helpers/scraperHelpers")
+
+const puppeteer = require('puppeteer');
+
+
+
+async function main() {
+
+    const accounts = await db("utility_accounts")
+                            .where("delivery_method", "LIKE", "%online%")
+                            .whereIn("status", ["Active", "Onboarding"])
+                            .andWhere({utility_company_id: 44})
+                            .select("online_access_username", "online_access_password", "acct_num")
+    const acctNums = accounts.map(a => a.acct_num)
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && a.online_access_username != "fr5300")
+    console.log(uniqueAccounts)
+
+    const browser = await puppeteer.launch({ 
+        headless: false,
+        defaultViewport: null,
+        userDataDir: "C:\\src\\energyprint\\ep-api-v1\\chrome-data-dir",
+        args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
+     });
+    const page = await browser.newPage();
+
+
+
+
+    for (let i in uniqueAccounts) {
+        let account = uniqueAccounts[i]
+        let {online_access_username, online_access_password} = account
+        console.log("Starting to scrape login: ", online_access_username)
+
+
+        await page.goto('https://www.atmosenergy.com/accountcenter/logon/login.html');
+
+        await page.type('#username', online_access_username); 
+        await page.type('#password', online_access_password); 
+        const navigationPromise = page.waitForNavigation({timeout: 300000});
+
+        await page.click('#authenticate_button_Login'); 
+        console.log("logging in...")
+        await navigationPromise;
+
+        console.log("looking for accountLinks...")
+        const accountLinks = await page.$$eval("a.btnCommon.btnCompact", anchors => {
+            return [...new Set(anchors.map(anchor => anchor.href).filter(href => /singleAccount/.test(href)))];
+        });
+
+        console.log(accountLinks)
+
+        if (!accountLinks.length) {
+            accountLinks.push(page.url())
+        }
+
+        for (let i = 0 ; i < accountLinks.length ; i++) {
+            const billLinkTitle = 'View All Bills'; 
+            
+            accountLink = accountLinks[i]
+            const params = new URLSearchParams(new URL(accountLink).search);
+            const acctNum = params.get('accountNumber');
+
+            let accountNavigationPromise = page.waitForNavigation();
+            await page.goto(accountLink)
+            await accountNavigationPromise;
+            let billNavigationPromise = page.waitForNavigation()
+            await page.click(`a[title="${billLinkTitle}"`)
+            await billNavigationPromise;
+            
+            const pdfLinks = await page.$$(".viewPdf a");
+            
+            if (acctNums.includes(acctNum) || !acctNum) {
+                if (pdfLinks[0]) {
+                    const dueDate = await page.evaluate(() => {
+                        const aTag = document.querySelector('.viewPdf a');
+                        if (aTag) {
+                            const firstTd = aTag.closest('tr').children[0];
+                            return firstTd.textContent;
+                        }
+                    });
+
+                    await sleep(2000)
+                    await pdfLinks[0].click()
+                    await sleep(5000)
+                    const newFileName = `pdfs/AtmosEnergy/AtmosEnergy-${acctNum || online_access_username}-${formatDateToYYYYMMDD(dueDate)}.pdf`
+                    try {
+                        await fs.rename("pdfs/my.pdf", newFileName)
+                    } catch(e) {
+                        console.log("file not found for ", acctNum)
+                    }
+                }
+            }
+
+            await sleep(4000)
+        }
+        const logoutPromise = page.waitForNavigation();
+        page.click(".logoutBtn a")
+        await logoutPromise;
+        sleep (5000)
+    }
+
+    console.log("closing browser... ")
+    await browser.close();
+    process.exit()
+}
+
+
+
+main()
