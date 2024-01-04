@@ -16,9 +16,10 @@ Do your work on per-vendor feature branches. Open PR's into `main` when they are
 1. Please sleep() often! It's important that we retain our account access and don't get flagged or punished by a utility provider. Try to look as normal and innocuous as possible.
 2. You are receiving one set of credentials, but the actual implementation will be looping through many sets of credentials. Make sure you log out when you are done so that this looping can take place. I will upload a sample here so you can get an idea for the structure.
 
-#### Future Plans
+## Future Goals
 In future, it would be nice to
 1. Detect scraper status and flag as needing attention when bills are no longer found
 2. Download an account's entire history from a utility with the syntax eg `node get-xcel-history.js <acctNum>` 
 3. Detect when credentials don't work and mark our accounts with the billing_status "Login Issue"
 
+These goals will come to fruition, but are contingent on us finalizing the architecture of this process. Just putting them on our radar and making sure I don't forget! These are not priorities.
