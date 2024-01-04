@@ -10,6 +10,8 @@ For starters, I will provide you with a few options for utility web sites to wor
 1. Create a new folder name "VendorName" stylized in title case, no spaces, no punctuation. Create a script inside this folder named eg `<VendorName>-scrape-ongoing.js`.
 2. Write the scraper script such that it retrieves the most recent invoice for each available account, and saves to the `pdfs/` directory with the naming convention eg `<VendorName>_<AcctNum>_<InvoiceDate>_<InvoiceNumber>.pdf`. Sometimes Invoice Date may not be readily available, in which case you should look for some other bill identifier. Dates should always be formateed YYYYMMDD. Invoice date may not be available on some web sites. If it is not, use the Due Date. If neither is available, you can omit this from the file name. Invoice Number also may not be available, but deliver whenever possible.
 
+Do your work on per-vendor feature branches. Open PR's into `main` when they are ready for review.
+
 #### Future Plans
 In future, it would be nice to
 1. Detect scraper status and flag as needing attention when bills are no longer found
