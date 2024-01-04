@@ -12,6 +12,10 @@ For starters, I will provide you with a few options for utility web sites to wor
 
 Do your work on per-vendor feature branches. Open PR's into `main` when they are ready for review.
 
+### Script requirements
+1. Please sleep() often! It's important that we retain our account access and don't get flagged or punished by a utility provider. Try to look as normal and innocuous as possible.
+2. You are receiving one set of credentials, but the actual implementation will be looping through many sets of credentials. Make sure you log out when you are done so that this looping can take place. I will upload a sample here so you can get an idea for the structure.
+
 #### Future Plans
 In future, it would be nice to
 1. Detect scraper status and flag as needing attention when bills are no longer found
