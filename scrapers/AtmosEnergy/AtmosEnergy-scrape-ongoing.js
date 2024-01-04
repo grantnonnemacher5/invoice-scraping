@@ -1,9 +1,9 @@
 require("dotenv").config()
 const fs = require('fs').promises;
-const {formatDateToYYYYMMDD} = require("../helpers/dateHelpers")
-const db = require("./data/dw-config")
-const {arrayUniq} = require("./helpers/arrayHelpers")
-const {sleep} = require("../helpers/scraperHelpers")
+const {formatDateToYYYYMMDD} = require("../../helpers/dateHelpers")
+const db = require("../../data/dw-config")
+const {arrayUniq} = require("../../helpers/arrayHelpers")
+const {sleep} = require("../../helpers/scraperHelpers")
 
 const puppeteer = require('puppeteer');
 
