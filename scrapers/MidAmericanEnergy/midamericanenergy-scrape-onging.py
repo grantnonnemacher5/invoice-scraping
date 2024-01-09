@@ -4,46 +4,96 @@ import os
 import shutil
 from datetime import datetime
 
-def run(playwright):
+def run(playwright,user,passw):
     browser = playwright.chromium.launch(headless=False)  # Set headless=True if you dont want to see the browser
     page = browser.new_page()
-    # Navigate to the login page
-    page.goto('https://login.midamericanenergy.com/mecb2c.onmicrosoft.com/oauth2/v2.0/authorize?p=b2c_1_si_prod&client_id=d74325e3-a79b-426f-82f7-02d4095da6b5&redirect_uri=https%3A%2F%2Fwww.midamericanenergy.com%2Fecss%2F&response_type=code%20id_token&scope=openid&state=OpenIdConnect.AuthenticationProperties%3DAl9R-e08mslsSSCIO10EgZuY26wKUMNQaOd6L3-rocGov9J-jwRXpJ7XQaWnWnTXygOXA1SVinkwKoqwsk3-muZ5cSOfRAOrVvE4UJn3g0LhvIZYZt-633s8_9b2uPQP1oTw96BqoyQ__BhOWFDWnykAmS2HMLcP6w5CgktgskM7MqKnqX4W_WPn-XPkn_Pn6wznrophM1Q--E_icUAhgxi_2kAUw8u0iQbDURGnYoahzy7SDa6nn-9ydhHI3Cfj&response_mode=form_post&nonce=638401450689202112.NWNkY2VkZjQtN2QyYS00MDE1LThjNTQtZTIwMDhkOTAyMWQ3ODU0NzYwZWEtODQ0ZC00NGU5LWFlNDktNWUzMzczNWYwNGJh&x-client-SKU=ID_NET472&x-client-ver=6.25.1.0z')
-    time.sleep(10)
+    page.goto('https://www.midamericanenergy.com/home')
+    time.sleep(3)
+
     #accept the cookies prompt
     page.wait_for_selector("#cookiesPolicydialog > div > div")
     page.click("#sessionContinue")
+    time.sleep(5)
+
+    # Navigate to the login page
+    page.click("#masthead > div > div.row.justify-content-around.align-items-center.site-header__branding > div.col-3.col-lg-9.col-xl-8.pr-lg-0.slit > div > a")
     time.sleep(10)
+
     # Fill in the username and password
-    page.fill('input[name="Username"]', 'EnergyPrint')
-    page.fill('input[name="Password"]', 'EPUtil1!')
+    page.fill('input[name="Username"]', user)
+    page.fill('input[name="Password"]', passw)
+
     # Click the login button
     page.click('#next')
+    time.sleep(25)
     # Wait for navigation after the login
     page.wait_for_load_state('networkidle')
-    #snag the acc number since we waiting anyways
-    acc_num = page.text_content('.account__value')
-    time.sleep(25)
-    #pull up to the bills page
-    page.goto('https://www.midamericanenergy.com/ecss/ViewBill/Display')
+
+    # Count the number of options in the dropdown since we loose context after nav :(
+    dropdown = page.query_selector('#AccountNumber')
+    options_count = len(dropdown.query_selector_all('option'))
+
+    for index in range(options_count):
+
+        # Reacquire the dropdown and options
+        dropdown = page.query_selector('#AccountNumber')
+        options = dropdown.query_selector_all('option')
+
+        if index >= len(options):
+            # Break if the index exceeds the available options
+            break
+
+        value = options[index].get_attribute('value')
+
+        # Select the option
+        dropdown.select_option(value=value)
+
+        # Click the submit button
+        with page.expect_navigation():
+            page.click("input[type=submit]")
+
+        # submit_button = page.query_selector("input[type=submit]")
+        # submit_button.click()
+        time.sleep(15)
+
+        # Wait for the navigation to happen (customize as needed)
+        page.wait_for_load_state('networkidle')
+
+        #snag the acc number since we waiting anyways
+        acc_num = page.text_content('.account__value')
+
+        #pull up to the bills page
+        page.goto('https://www.midamericanenergy.com/ecss/ViewBill/Display')
+        time.sleep(5)
+
+        #bill up top will be most recent
+        most_recent_bill_element = page.query_selector('div.col-sm-6 a:first-child')
+
+        #fix date formatting
+        date_of_invo = most_recent_bill_element.text_content()
+        parsed_date = datetime.strptime(date_of_invo, "%B %d, %Y")
+        formatted_date = parsed_date.strftime("%Y%m%d")
+        with page.expect_download() as download_info:
+            most_recent_bill_element.click()
+        download = download_info.value
+        # Save the download to a specific path
+        download_path = 'pdfs/MidAmericanEnergy'
+        new_filename = f'MidAmericanEnergy_{acc_num}_{formatted_date}.pdf'
+        filepath = download.path()
+        new_path = os.path.join(download_path, new_filename)
+        shutil.move(filepath, new_path)
+        print(f"Download saved to: {new_path}")
+        page.click('#main-content > article > div > div > div:nth-child(8) > div > div > a')
+        time.sleep(20)
+
+
+    #log out and call it a day
+    page.click("#masthead > div > div.row.justify-content-around.align-items-center.site-header__branding > div.col-3.col-lg-9.pr-lg-0.slit > div > a.btn.btn-ghost.btn-w-icon.action-bar__item")
     time.sleep(5)
-    #bill up top will be most recent
-    most_recent_bill_element = page.query_selector('div.col-sm-6 a:first-child')
-    #fix date formatting
-    date_of_invo = most_recent_bill_element.text_content()
-    parsed_date = datetime.strptime(date_of_invo, "%B %d, %Y")
-    formatted_date = parsed_date.strftime("%Y%m%d")
-    with page.expect_download() as download_info:
-        most_recent_bill_element.click()
-    download = download_info.value
-    # Save the download to a specific path
-    download_path = 'pdfs/midamericanenergy'
-    new_filename = f'midamericanenergy_{acc_num}_{formatted_date}.pdf'
-    filepath = download.path()
-    new_path = os.path.join(download_path, new_filename)
-    shutil.move(filepath, new_path)
-    print(f"Download saved to: {new_path}")
     browser.close()
 
+
+creds = [{"username": os.getenv("EP_MIDAMERICAN_USERNAME"), "password": os.getenv("EP_MIDAMERICAN_PASSWORD")}]
 with sync_playwright() as playwright:
-    run(playwright)
+    for cred in creds:
+        run(playwright,cred['username'],cred['password'])
