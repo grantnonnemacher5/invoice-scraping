@@ -1,8 +1,19 @@
 from playwright.sync_api import sync_playwright
 import time
 import os
+import sys
+script_dir = os.path.dirname(__file__)  # Gets the directory where the script is located
+parent_dir = os.path.dirname(script_dir)  # Gets the parent directory (scrapers)
+grandparent_dir = os.path.dirname(parent_dir)  # Gets the grandparent directory (invoice-scraping)
+helpers_dir = os.path.join(grandparent_dir, 'helpers')  # Path to the helpers directory
+
+sys.path.append(helpers_dir)
 import shutil
 from datetime import datetime
+
+
+# Now you can import your module
+from get_creds_from_db import get_creds_from_db
 
 def run(playwright):
     browser = playwright.chromium.launch(headless=False)  # Set headless=True if you dont want to see the browser
@@ -37,8 +48,8 @@ def run(playwright):
         most_recent_bill_element.click()
     download = download_info.value
     # Save the download to a specific path
-    download_path = 'pdfs/midamericanenergy'
-    new_filename = f'midamericanenergy_{acc_num}_{formatted_date}.pdf'
+    download_path = 'pdfs/MidAmericanEnergy'
+    new_filename = f'MidAmericanEnergy_{acc_num}_{formatted_date}.pdf'
     filepath = download.path()
     new_path = os.path.join(download_path, new_filename)
     shutil.move(filepath, new_path)
@@ -46,4 +57,6 @@ def run(playwright):
     browser.close()
 
 with sync_playwright() as playwright:
+    unique_accounts, acct_nums = get_creds_from_db(143)
+    print(unique_accounts)
     run(playwright)
