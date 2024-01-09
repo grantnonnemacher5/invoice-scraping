@@ -1,0 +1,33 @@
+# ie .\upload_files.ps1 -localFolder ./atmos -scrapeDir atmos
+
+param (
+    [Parameter(Mandatory=$true)]
+    [string]$localFolder,
+    [Parameter(Mandatory=$true)]
+    [string]$scrapeDir
+)
+
+
+$bucketName = 'energyprint-production'
+$keyPrefix = "bill_cache/invoyage/ongoing/$scrapeDir/"
+
+Write-Host "Finding existing objects..."
+$existingObjects = Get-S3Object -BucketName $bucketName -KeyPrefix $keyPrefix
+Write-Host "Found objects: $existingObjects"
+
+$localFiles = Get-ChildItem -Path $localFolder -Recurse -Filter *.pdf
+Write-Host "Looking in $localFolder"
+foreach ($localFile in $localFiles) {
+    Write-Output $localFile
+    $key = $keyPrefix + $localFile.Name
+    $exists = $existingObjects | Where-Object { $_.Key -eq $key }
+
+    if (-not $exists) {
+        Write-Host "Uploading $localFile..."
+        Write-S3Object -BucketName $bucketName -Key $key -File $localFile.FullName
+    } else {
+        Write-Host "$localFile already exists in S3 bucket."
+    }
+}
+
+Write-Host "Done."
