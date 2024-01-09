@@ -1,9 +1,16 @@
 from playwright.sync_api import sync_playwright
 import time
 import os
+import sys
+script_dir = os.path.dirname(__file__)  # Gets the directory where the script is located
+parent_dir = os.path.dirname(script_dir)  # Gets the parent directory (scrapers)
+grandparent_dir = os.path.dirname(parent_dir)  # Gets the grandparent directory (invoice-scraping)
+helpers_dir = os.path.join(grandparent_dir, 'helpers')  # Path to the helpers directory
+
+sys.path.append(helpers_dir)
 import shutil
 from datetime import datetime
-
+from get_creds_from_db import get_creds_from_db
 def run(playwright,user,passw):
     browser = playwright.chromium.launch(headless=False)  # Set headless=True if you dont want to see the browser
     page = browser.new_page()
@@ -54,7 +61,7 @@ def run(playwright,user,passw):
 
         # submit_button = page.query_selector("input[type=submit]")
         # submit_button.click()
-        time.sleep(15)
+        time.sleep(5)
 
         # Wait for the navigation to happen (customize as needed)
         page.wait_for_load_state('networkidle')
@@ -68,23 +75,23 @@ def run(playwright,user,passw):
 
         #bill up top will be most recent
         most_recent_bill_element = page.query_selector('div.col-sm-6 a:first-child')
-
-        #fix date formatting
-        date_of_invo = most_recent_bill_element.text_content()
-        parsed_date = datetime.strptime(date_of_invo, "%B %d, %Y")
-        formatted_date = parsed_date.strftime("%Y%m%d")
-        with page.expect_download() as download_info:
-            most_recent_bill_element.click()
-        download = download_info.value
-        # Save the download to a specific path
-        download_path = 'pdfs/MidAmericanEnergy'
-        new_filename = f'MidAmericanEnergy_{acc_num}_{formatted_date}.pdf'
-        filepath = download.path()
-        new_path = os.path.join(download_path, new_filename)
-        shutil.move(filepath, new_path)
-        print(f"Download saved to: {new_path}")
+        if most_recent_bill_element:
+            #fix date formatting
+            date_of_invo = most_recent_bill_element.text_content()
+            parsed_date = datetime.strptime(date_of_invo, "%B %d, %Y")
+            formatted_date = parsed_date.strftime("%Y%m%d")
+            with page.expect_download() as download_info:
+                most_recent_bill_element.click()
+            download = download_info.value
+            # Save the download to a specific path
+            download_path = 'pdfs/MidAmericanEnergy'
+            new_filename = f'MidAmericanEnergy_{acc_num}_{formatted_date}.pdf'
+            filepath = download.path()
+            new_path = os.path.join(download_path, new_filename)
+            shutil.move(filepath, new_path)
+            print(f"Download saved to: {new_path}")
         page.click('#main-content > article > div > div > div:nth-child(8) > div > div > a')
-        time.sleep(20)
+        time.sleep(5)
 
 
     #log out and call it a day
@@ -92,8 +99,12 @@ def run(playwright,user,passw):
     time.sleep(5)
     browser.close()
 
+unique_accounts, acct_nums = get_creds_from_db(143)
+print(unique_accounts)
+creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts]
+# creds = [{"username": os.getenv("EP_MIDAMERICAN_USERNAME"), "password": os.getenv("EP_MIDAMERICAN_PASSWORD")}]
 
-creds = [{"username": os.getenv("EP_MIDAMERICAN_USERNAME"), "password": os.getenv("EP_MIDAMERICAN_PASSWORD")}]
 with sync_playwright() as playwright:
     for cred in creds:
+        print(cred)
         run(playwright,cred['username'],cred['password'])
