@@ -17,7 +17,7 @@ async function main() {
                             .andWhere({utility_company_id: 44})
                             .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && a.online_access_username != "fr5300")
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && a.online_access_username != "fr5300").slice(1)
     console.log(uniqueAccounts)
 
     const browser = await puppeteer.launch({ 
@@ -29,23 +29,27 @@ async function main() {
     const page = await browser.newPage();
 
 
+    await page.goto('https://www.atmosenergy.com/accountcenter/logon/login.html')
+    await page.waitForSelector("#username")
 
 
     for (let i in uniqueAccounts) {
         let account = uniqueAccounts[i]
-        let {online_access_username, online_access_password} = account
+        let {online_access_username, online_access_password, acct_num} = account
         console.log("Starting to scrape login: ", online_access_username)
 
 
-        await page.goto('https://www.atmosenergy.com/accountcenter/logon/login.html');
+
 
         await page.type('#username', online_access_username); 
         await page.type('#password', online_access_password); 
         const navigationPromise = page.waitForNavigation({timeout: 300000});
 
-        await page.click('#authenticate_button_Login'); 
         console.log("logging in...")
-        await navigationPromise;
+        await Promise.all(
+            [page.click('#authenticate_button_Login'),
+            navigationPromise]
+        )
 
         console.log("looking for accountLinks...")
         const accountLinks = await page.$$eval("a.btnCommon.btnCompact", anchors => {
@@ -69,7 +73,7 @@ async function main() {
             await page.goto(accountLink)
             await accountNavigationPromise;
             let billNavigationPromise = page.waitForNavigation()
-            await page.click(`a[title="${billLinkTitle}"`)
+            await page.click(`a[title="${billLinkTitle}"]`)
             await billNavigationPromise;
             
             const pdfLinks = await page.$$(".viewPdf a");
@@ -87,7 +91,7 @@ async function main() {
                     await sleep(2000)
                     await pdfLinks[0].click()
                     await sleep(5000)
-                    const newFileName = `pdfs/AtmosEnergy/AtmosEnergy-${acctNum || online_access_username}-${formatDateToYYYYMMDD(dueDate)}.pdf`
+                    const newFileName = `pdfs/AtmosEnergy/AtmosEnergy-${acctNum || acct_num || online_access_username}-${formatDateToYYYYMMDD(dueDate)}.pdf`
                     try {
                         await fs.rename("pdfs/my.pdf", newFileName)
                     } catch(e) {
@@ -100,8 +104,9 @@ async function main() {
         }
         const logoutPromise = page.waitForNavigation();
         page.click(".logoutBtn a")
+        console.log("logging out...")
         await logoutPromise;
-        sleep (5000)
+        await sleep(5000)
     }
 
     console.log("closing browser... ")
