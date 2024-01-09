@@ -1,0 +1,99 @@
+from playwright.sync_api import sync_playwright
+import time
+import os
+import shutil
+from datetime import datetime
+
+def run(playwright,user,passw):
+    browser = playwright.chromium.launch(headless=False)  # Set headless=True if you dont want to see the browser
+    page = browser.new_page()
+    page.goto('https://www.midamericanenergy.com/home')
+    time.sleep(3)
+
+    #accept the cookies prompt
+    page.wait_for_selector("#cookiesPolicydialog > div > div")
+    page.click("#sessionContinue")
+    time.sleep(5)
+
+    # Navigate to the login page
+    page.click("#masthead > div > div.row.justify-content-around.align-items-center.site-header__branding > div.col-3.col-lg-9.col-xl-8.pr-lg-0.slit > div > a")
+    time.sleep(10)
+
+    # Fill in the username and password
+    page.fill('input[name="Username"]', user)
+    page.fill('input[name="Password"]', passw)
+
+    # Click the login button
+    page.click('#next')
+    time.sleep(25)
+    # Wait for navigation after the login
+    page.wait_for_load_state('networkidle')
+
+    # Count the number of options in the dropdown since we loose context after nav :(
+    dropdown = page.query_selector('#AccountNumber')
+    options_count = len(dropdown.query_selector_all('option'))
+
+    for index in range(options_count):
+
+        # Reacquire the dropdown and options
+        dropdown = page.query_selector('#AccountNumber')
+        options = dropdown.query_selector_all('option')
+
+        if index >= len(options):
+            # Break if the index exceeds the available options
+            break
+
+        value = options[index].get_attribute('value')
+
+        # Select the option
+        dropdown.select_option(value=value)
+
+        # Click the submit button
+        with page.expect_navigation():
+            page.click("input[type=submit]")
+
+        # submit_button = page.query_selector("input[type=submit]")
+        # submit_button.click()
+        time.sleep(15)
+
+        # Wait for the navigation to happen (customize as needed)
+        page.wait_for_load_state('networkidle')
+
+        #snag the acc number since we waiting anyways
+        acc_num = page.text_content('.account__value')
+
+        #pull up to the bills page
+        page.goto('https://www.midamericanenergy.com/ecss/ViewBill/Display')
+        time.sleep(5)
+
+        #bill up top will be most recent
+        most_recent_bill_element = page.query_selector('div.col-sm-6 a:first-child')
+
+        #fix date formatting
+        date_of_invo = most_recent_bill_element.text_content()
+        parsed_date = datetime.strptime(date_of_invo, "%B %d, %Y")
+        formatted_date = parsed_date.strftime("%Y%m%d")
+        with page.expect_download() as download_info:
+            most_recent_bill_element.click()
+        download = download_info.value
+        # Save the download to a specific path
+        download_path = 'pdfs/MidAmericanEnergy'
+        new_filename = f'MidAmericanEnergy_{acc_num}_{formatted_date}.pdf'
+        filepath = download.path()
+        new_path = os.path.join(download_path, new_filename)
+        shutil.move(filepath, new_path)
+        print(f"Download saved to: {new_path}")
+        page.click('#main-content > article > div > div > div:nth-child(8) > div > div > a')
+        time.sleep(20)
+
+
+    #log out and call it a day
+    page.click("#masthead > div > div.row.justify-content-around.align-items-center.site-header__branding > div.col-3.col-lg-9.pr-lg-0.slit > div > a.btn.btn-ghost.btn-w-icon.action-bar__item")
+    time.sleep(5)
+    browser.close()
+
+
+creds = [{"username": os.getenv("EP_MIDAMERICAN_USERNAME"), "password": os.getenv("EP_MIDAMERICAN_PASSWORD")}]
+with sync_playwright() as playwright:
+    for cred in creds:
+        run(playwright,cred['username'],cred['password'])
