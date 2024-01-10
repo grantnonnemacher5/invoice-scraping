@@ -1,0 +1,263 @@
+const puppeteer = require('puppeteer');
+const _ = require('lodash');
+const {randomSleepDuration, renameFile, fileExists} = require("../helpers/scraperHelpers");
+const usersAgents = require("../data/userAgents");
+
+class BrowserHelper {
+
+    DEFAULT_LAUNCH_OPTIONS = {
+        headless: true,
+    }
+
+    constructor(launchOptions = {}) {
+        if (process.env.NODE_ENV === "development") {
+            this.DEFAULT_LAUNCH_OPTIONS = _.merge(this.DEFAULT_LAUNCH_OPTIONS, {
+                args: [
+                    '--no-sandbox', // required to run without root privileges in docker
+                    '--disable-setuid-sandbox', // required to run without root privileges in docker
+                    '--remote-debugging-port=9222', // debugging headless chrome
+                    '--remote-debugging-address=0.0.0.0' // debugging headless chrome
+                ]
+            });
+        }
+        this.launchOptions = _.merge(this.DEFAULT_LAUNCH_OPTIONS, launchOptions);
+        this.__debug = launchOptions.__debug || console.log
+        this.__enablePageDebugging = launchOptions.__enablePageDebugging;
+        this.__customUserAgent = launchOptions.__customUserAgent;
+        this.__downloadPath = launchOptions.__downloadPath;
+        this.defaultNavigationTimeout = launchOptions.defaultNavigationTimeout || process.env.DEFAULT_NAVIGATION_TIMEOUT_IN_SECONDS * 1000; // 60 seconds
+        this.__clickUsingEvaluate = launchOptions.__clickUsingEvaluate;
+        this.page = null;
+    }
+
+    async getBrowserInstance() {
+        if (!this.browser) {
+            this.__debug("Launching the browser with launchOptions: ", JSON.stringify(this.launchOptions));
+            this.browser = await puppeteer.launch(this.launchOptions);
+        }
+        return this.browser;
+    }
+
+    async closeCurrentContext() {
+        if (this.page) {
+            await this.page.browserContext().close();
+            this.page = null;
+            this.__debug("closed active context successfully")
+        }
+    }
+
+    // helpful to get the same user agent for the same username and probably a different user agent for different usernames (to avoid using the same user agent for all users and so reduce chance of detection )
+    getUserAgentForUsername(username) {
+        const usernameInteger = username.split('').reduce((acc, char) => acc + char.charCodeAt(0), 0);
+        const index = usernameInteger % usersAgents.length;
+        return usersAgents[index];
+    }
+
+    async getNewPage() {
+        const browser = await this.getBrowserInstance();
+        const context = await browser.createIncognitoBrowserContext();
+        this.page = await context.newPage();
+        if (this.defaultNavigationTimeout) {
+            this.page.setDefaultNavigationTimeout(this.defaultNavigationTimeout);
+        }
+        if (this.__downloadPath) {
+            await this.page._client().send("Page.setDownloadBehavior", {
+                behavior: "allow",
+                downloadPath: this.__downloadPath,
+            })
+        }
+        return this.page;
+    }
+
+    async getPage() { // get the page being used by the browser, or create a new one if none exists
+        if (!this.page) {
+            this.page = await this.getNewPage();
+        }
+        return this.page;
+    }
+
+    async closeBrowser() {
+        if (this.browser) {
+            try {
+                await this.browser.close();
+                this.__debug("browser closed successfully.")
+            } catch (e) {
+                this.__debug("failed to run closeBrowser as browser might be already closed");
+                this.__debug(e)
+            }
+        }
+        this.browser = null;
+    }
+
+    async debugCurrentPage(note, page) {
+        if (!this.__enablePageDebugging) return;
+        if (!this.page && !page) {
+            return;
+        }
+        if (!page) {
+            page = this.page;
+        }
+        // screenshot
+        const buffer = await page.screenshot({type: 'jpeg', quality: 20, fullPage: true})
+        const screenshot = `data:image/jpeg;base64,${buffer.toString('base64')}`;
+        this.__debug(note, "screenshot", screenshot);
+        // html
+        const html = await page.content();
+        this.__debug(note, "html", html);
+    }
+
+    async logIn(loginDetails, page) {
+        if (!page) {
+            page = await this.getPage();
+        }
+        const userAgent = this.__customUserAgent || this.getUserAgentForUsername(loginDetails.online_access_username);
+        this.__debug(loginDetails.online_access_username, "Logging in with user agent", userAgent);
+        await page.setUserAgent(userAgent);
+        await page.goto(loginDetails.loginUrl);
+        await randomSleepDuration(this.__debug);
+        await page.waitForSelector(loginDetails.usernameSelector, {
+            visible: true,
+            timeout: this.defaultNavigationTimeout
+        });
+
+        // possibility to remove custom form input attributes
+        if (loginDetails.removeCustomAttribute) {
+            await page.evaluate((selector, customAttribute) => {
+                document.querySelector(selector)?.removeAttribute(customAttribute);
+            }, loginDetails.removeCustomAttribute.selector, loginDetails.removeCustomAttribute.attribute);
+        }
+
+        await page.type(loginDetails.usernameSelector, loginDetails.online_access_username, {delay: 100});
+        await randomSleepDuration(this.__debug);
+
+        // for some companies, username & password are in separate pages, we should handle this as well
+        const passwordElement = await page.$(loginDetails.passwordSelector);
+        if (!(passwordElement !== null && (await this.isElementIsVisible(passwordElement)))) {
+            const UsernameLoginSubmitSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[0] : loginDetails.loginButtonSelector
+            this.__debug("password field does not exist, submitting login form with username alone", UsernameLoginSubmitSelector);
+            // password element does not exist, so we submit the username and wait for password element to appear
+            if (this.__clickUsingEvaluate) {
+                await this.elementClickUsingEvaluate(UsernameLoginSubmitSelector);
+            } else {
+                await page.click(UsernameLoginSubmitSelector)
+            }
+            this.__debug("submitted username form successfully");
+            await randomSleepDuration(this.__debug);
+            await page.waitForSelector([loginDetails.passwordSelector, loginDetails.badCredentialsSelector].join(), {
+                visible: true,
+                timeout: this.defaultNavigationTimeout
+            });
+            const badCredentialsElement = await page.$(loginDetails.badCredentialsSelector);
+            if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
+                const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
+                throw new Error("Bad credentials | " + errorMessage);
+            }
+        }
+
+        await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
+        await randomSleepDuration(this.__debug);
+        try {
+            const loginButtonSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[1] : loginDetails.loginButtonSelector;
+            const promises = [
+                page.waitForNavigation({waitUntil: 'networkidle0'})
+            ]
+            promises.push(this.__clickUsingEvaluate ? this.elementClickUsingEvaluate(loginButtonSelector) : page.click(loginButtonSelector))
+            await Promise.all(promises)
+            await randomSleepDuration(this.__debug);
+        } catch (e) {
+            const debugMessage = `Failed to submit login form for ${loginDetails.online_access_username}`
+            await this.debugCurrentPage(debugMessage);
+            // for bad form entered data like invalid email format and also sometimes for wrong credentials, navigation is not triggered so we must handle these cases as well
+            if (e.message.match(/navigation/i)) {
+
+                const badFormEntrieErrors = await page.$(loginDetails.invalidFormDataEntered);
+                if (badFormEntrieErrors !== null && (await this.isElementIsVisible(badFormEntrieErrors))) {
+                    this.__debug((await badFormEntrieErrors.evaluate(element => element.textContent)).trim());
+                }
+
+                const badCredentialsElement = await page.$(loginDetails.badCredentialsSelector);
+                if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
+                    this.__debug((await badCredentialsElement.evaluate(element => element.textContent)).trim());
+                }
+            }
+            this.__debug("Error", e);
+            throw new Error(debugMessage);
+        }
+
+        // wait for bad credentials selector or successfully logged in selector
+        await page.waitForSelector(
+            [
+                loginDetails.badCredentialsSelector,
+                loginDetails.loginSuccessSelector,
+                loginDetails.securityQuestionSelector,
+                loginDetails.twoFASelector
+            ].join(","), {visible: true, timeout: this.defaultNavigationTimeout});
+
+        const badCredentialsElement = await page.$(loginDetails.badCredentialsSelector);
+        const successfulLoginElement = await page.$(loginDetails.loginSuccessSelector);
+        const securityQuestionElement = await page.$(loginDetails.securityQuestionSelector);
+        const twoFAElement = await page.$(loginDetails.twoFASelector);
+
+        // element might exist in the page but it's invisible so we must double-check that
+        if (securityQuestionElement !== null && (await this.isElementIsVisible(securityQuestionElement))) {
+            const securityQuestion = await securityQuestionElement.evaluate(element => element.textContent);
+            throw new Error("Security question | " + securityQuestion);
+        }
+        if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
+            const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
+            throw new Error("Bad credentials | " + errorMessage);
+        }
+
+        if (successfulLoginElement !== null && (await this.isElementIsVisible(successfulLoginElement))) {
+            return this.__debug(loginDetails.online_access_username, "Successfully logged in");
+        }
+
+        if (twoFAElement !== null && (await this.isElementIsVisible(twoFAElement))) {
+            const errorMessage = await twoFAElement.evaluate(element => element.textContent);
+            throw new Error("Two factor |" + errorMessage);
+        }
+        throw new Error("Unknown error logging in");
+    }
+
+    async isElementIsVisible(element, page) {
+        // Check if the element is visible
+        return await (page || this.page).evaluate(element => {
+            return element.offsetWidth > 0 && element.offsetHeight > 0;
+        }, element);
+    }
+
+    async elementClickUsingEvaluate(selector) {
+        await this.page.evaluate((selector) => document.querySelector(selector)?.click(), selector)
+    }
+
+    async downloadAccountPDFBill(billFileName, fullUrl, accountNumber, page) {
+        await (page || this.page).evaluate((billFileName, fullUrl) => {
+            let link = document.querySelector("a#ep-pdf-getter");
+            if (!link) {
+                link = document.createElement("a");
+                link.setAttribute('id', 'ep-pdf-getter');
+            }
+            link.setAttribute("href", fullUrl);
+            link.click();
+        }, billFileName, fullUrl);
+
+        // wait for download to finish
+        const downloadTimeout = 60000;
+        const downloadStartTime = Date.now();
+        const downloadedFileName = 'CNP-' + accountNumber.split('-')[0] + '-Bill.pdf';
+        // wait for download to finish
+        while ((Date.now() - downloadStartTime) < downloadTimeout) {
+            try {
+                // Attempt to access the file
+                await fileExists(this.__downloadPath, downloadedFileName)
+                break;
+            } catch (error) {
+                await randomSleepDuration(this.__debug, 1, 1); // check every 1 second
+            }
+        }
+        await renameFile(this.__downloadPath, downloadedFileName, billFileName);
+    }
+}
+
+
+module.exports = BrowserHelper
