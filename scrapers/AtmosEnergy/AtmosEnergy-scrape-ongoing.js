@@ -17,13 +17,13 @@ async function main() {
                             .andWhere({utility_company_id: 44})
                             .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && a.online_access_username != "fr5300").slice(1)
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && a.online_access_username != "fr5300")
     console.log(uniqueAccounts)
 
     const browser = await puppeteer.launch({ 
         headless: false,
         defaultViewport: null,
-        userDataDir: "C:\\src\\invoice-scraping\\chrome-data-dir",
+        userDataDir: `${process.cwd()}\\chrome-data-dir`,
         args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
      });
     const page = await browser.newPage();
