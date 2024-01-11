@@ -40,8 +40,13 @@ async function renameFile(directory, oldName, newName) {
     await fsPromise.rename(path.join(directory, oldName), path.join(directory, newName));
 }
 
-async function fileExists(directory, fileName) {
-    return await fsPromise.access(path.join(directory, fileName));
+async function filesExist(directory, filesNames) {
+    const files = await fsPromise.readdir(directory);
+    const fileExists = files.some(file => filesNames.includes(file));
+    if (!fileExists) {
+        throw new Error(`None of the files ${filesNames} exists yet in ${directory}`);
+    }
+
 }
 
 module.exports = {
@@ -49,6 +54,6 @@ module.exports = {
     randomSleepDuration,
     ensureFolderExists,
     getCompanyNameFromFile,
-    fileExists,
+    filesExist,
     renameFile
 }

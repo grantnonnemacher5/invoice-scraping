@@ -144,11 +144,13 @@ async function scrapeBillsFromPage(page, index, account) {
             // a trick is to create a specific a element with an Id and download property and then click it
             // we might have clicked on visible <a> elements but to fetch invisible bills in the same way as visible ones, I decided to use below approach
             debug("Scraping bill for account", accountNumber, "Bill", billNumber, "Date", billDate, "Downloading start");
-            const billFileName = `${company}_${accountNumber}_${billDate}_${billNumber}.pdf`
+            const targetBillFileName = `${company}_${accountNumber}_${billDate}_${billNumber}.pdf`
+            const downloadedFileName = `CNP-${accountNumber.split('-')[0]}-Bill.pdf`;
             try {
-                await browserHelper.downloadAccountPDFBill(billFileName, billPath, accountNumber);
+                await browserHelper.downloadAccountPDFBill(targetBillFileName, downloadedFileName, billPath);
             } catch (e) {
                 debug("Scraping bill for account", accountNumber, "Bill", billNumber, "Date", billDate, "Download Failed");
+                debug(e);
                 continue;
             }
             debug("Scraping bill for account", accountNumber, "Bill", billNumber, "Date", billDate, "Download finished", billPath);

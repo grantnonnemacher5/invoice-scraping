@@ -1,6 +1,7 @@
 const puppeteer = require('puppeteer');
 const _ = require('lodash');
-const {randomSleepDuration, renameFile, fileExists} = require("../helpers/scraperHelpers");
+const {randomSleepDuration, renameFile, filesExist} = require("../helpers/scraperHelpers");
+const {arrayUniq} = require("../helpers/arrayHelpers");
 const usersAgents = require("../data/userAgents");
 
 class BrowserHelper {
@@ -230,32 +231,43 @@ class BrowserHelper {
         await this.page.evaluate((selector) => document.querySelector(selector)?.click(), selector)
     }
 
-    async downloadAccountPDFBill(billFileName, fullUrl, accountNumber, page) {
-        await (page || this.page).evaluate((billFileName, fullUrl) => {
+    async downloadAccountPDFBill(targetBillFileName, downloadedFileName, fullUrl, page) {
+        await (page || this.page).evaluate((targetBillFileName, fullUrl) => {
             let link = document.querySelector("a#ep-pdf-getter");
             if (!link) {
                 link = document.createElement("a");
                 link.setAttribute('id', 'ep-pdf-getter');
             }
             link.setAttribute("href", fullUrl);
+            link.setAttribute('download', targetBillFileName);
             link.click();
-        }, billFileName, fullUrl);
+        }, targetBillFileName, fullUrl);
 
         // wait for download to finish
         const downloadTimeout = 60000;
         const downloadStartTime = Date.now();
-        const downloadedFileName = 'CNP-' + accountNumber.split('-')[0] + '-Bill.pdf';
         // wait for download to finish
+
+        // sometimes the downloaded attribute is ignored (different content-disposition header having a different name etc..) so we must check whether one of the files exists
         while ((Date.now() - downloadStartTime) < downloadTimeout) {
             try {
-                // Attempt to access the file
-                await fileExists(this.__downloadPath, downloadedFileName)
+                // wait until at least one of the files exists
+                await filesExist(this.__downloadPath, arrayUniq([downloadedFileName, targetBillFileName]));
                 break;
             } catch (error) {
                 await randomSleepDuration(this.__debug, 1, 1); // check every 1 second
             }
         }
-        await renameFile(this.__downloadPath, downloadedFileName, billFileName);
+
+        // here at least one of the files must exist
+        try {
+            // Attempt to access the target file
+            await filesExist(this.__downloadPath, [targetBillFileName]);
+            // exists, do nothing
+        } catch (error) {
+            //if we are here, then only the downloadedFileName exists, so we rename it to downloadedFileName
+            await renameFile(this.__downloadPath, downloadedFileName, targetBillFileName);
+        }
     }
 }
 
