@@ -49,13 +49,7 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(company);
-    // const {uniqueAccounts, acctNums} = await getAccounts();
-    const uniqueAccounts = [
-        {
-            online_access_username: "______",
-            online_access_password: "__________",
-        }
-    ]
+    const {uniqueAccounts, acctNums} = await getAccounts();
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -73,17 +67,17 @@ async function main() {
 
     await browserHelper.closeBrowser();
 }
-
+const EXCLUDED_USERNAMES = ['********', 'utilities@energyprint.com']
 // we can refactor this and move it to scraperHelpers and pass it utility_company_id (54 in this case) but kept here only as we start
 async function getAccounts() {
     const accounts = await db("utility_accounts")
         .where("delivery_method", "LIKE", "%online%")
         .whereIn("status", ["Active", "Onboarding"])
-        .andWhere({utility_company_id: 54})
+        .andWhere({utility_company_id: 3})
         .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && a.online_access_username != "fr5300")
-    this.debug(uniqueAccounts);
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
+    debug(uniqueAccounts);
     return {uniqueAccounts, acctNums};
 }
 

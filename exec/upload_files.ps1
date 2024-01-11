@@ -4,7 +4,9 @@ param (
     [Parameter(Mandatory=$true)]
     [string]$localFolder,
     [Parameter(Mandatory=$true)]
-    [string]$scrapeDir
+    [string]$scrapeDir,
+    [Parameter(Mandatory=$false)]
+    [string]$filter = '*.pdf'  # Default filter selects all PDF files
 )
 
 
@@ -15,7 +17,7 @@ Write-Host "Finding existing objects..."
 $existingObjects = Get-S3Object -BucketName $bucketName -KeyPrefix $keyPrefix
 Write-Host "Found objects: $existingObjects"
 
-$localFiles = Get-ChildItem -Path $localFolder -Recurse -Filter *.pdf
+$localFiles = Get-ChildItem -Path $localFolder -Recurse -Filter $filter
 Write-Host "Looking in $localFolder"
 foreach ($localFile in $localFiles) {
     Write-Output $localFile
