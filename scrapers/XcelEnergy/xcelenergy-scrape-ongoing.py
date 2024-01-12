@@ -5,10 +5,7 @@ import os
 import sys
 import shutil
 from datetime import datetime
-script_dir = os.path.dirname(__file__)  # Gets the directory where the script is located
-parent_dir = os.path.dirname(script_dir)  # Gets the parent directory (scrapers)
-grandparent_dir = os.path.dirname(parent_dir)  # Gets the grandparent directory (invoice-scraping)
-helpers_dir = os.path.join(grandparent_dir, 'helpers')  # Path to the helpers directory
+helpers_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'helpers')
 sys.path.append(helpers_dir)
 from get_creds_from_db import get_creds_from_db
 def run(playwright, user, passw):
