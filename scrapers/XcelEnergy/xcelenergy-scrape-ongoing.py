@@ -2,15 +2,27 @@ from playwright.sync_api import sync_playwright
 import time
 import time
 import os
+import sys
 import shutil
 from datetime import datetime
-
+script_dir = os.path.dirname(__file__)  # Gets the directory where the script is located
+parent_dir = os.path.dirname(script_dir)  # Gets the parent directory (scrapers)
+grandparent_dir = os.path.dirname(parent_dir)  # Gets the grandparent directory (invoice-scraping)
+helpers_dir = os.path.join(grandparent_dir, 'helpers')  # Path to the helpers directory
+sys.path.append(helpers_dir)
+from get_creds_from_db import get_creds_from_db
 def run(playwright, user, passw):
     browser = playwright.chromium.launch(headless=False)  # Set headless=False if you want to see the browser
+    context = browser.new_context()
+
+    # Set default timeout for the browser context (in milliseconds)
+    context.set_default_timeout(100000)  # 30 seconds
+
+    page = context.new_page()
     page = browser.new_page()
 
     # Navigate to the login page
-    page.goto('https://my.xcelenergy.com/MyAccount/XE_Login', timeout=100000)
+    page.goto('https://my.xcelenergy.com/MyAccount/XE_Login')
     time.sleep(30)
     page.wait_for_selector("#gigya-loginID-18682410354408050")
     # Fill in the username and password
@@ -106,10 +118,15 @@ def run(playwright, user, passw):
 
     browser.close()
 
-
-creds = [{"username": os.getenv("EP_XCEL_USERNAME"), "password": os.getenv("EP_XCEL_PASSWORD")}]
+unique_accounts, acct_nums = get_creds_from_db(4)
+print(unique_accounts)
+creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
+print(creds[8:-1])
+creds = creds[8:-1]
+# creds = [{"username": os.getenv("EP_XCEL_USERNAME"), "password": os.getenv("EP_XCEL_PASSWORD")}]
 with sync_playwright() as playwright:
     for cred in creds:
+        print(cred)
         run(playwright,cred['username'],cred['password'])
 
 
