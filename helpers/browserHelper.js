@@ -26,7 +26,9 @@ class BrowserHelper {
         this.__enablePageDebugging = launchOptions.__enablePageDebugging;
         this.__customUserAgent = launchOptions.__customUserAgent;
         this.__downloadPath = launchOptions.__downloadPath;
-        this.defaultNavigationTimeout = launchOptions.defaultNavigationTimeout || process.env.DEFAULT_NAVIGATION_TIMEOUT_IN_SECONDS * 1000; // 60 seconds
+        this.defaultNavigationTimeout = launchOptions.defaultNavigationTimeout || process.env.DEFAULT_NAVIGATION_TIMEOUT_IN_SECONDS * 1000; // 60 seconds,
+        this.defaultTimeout = launchOptions.defaultTimeout || process.env.DEFAULT_TIMEOUT_IN_SECONDS * 1000; // 60 seconds,
+
         this.__clickUsingEvaluate = launchOptions.__clickUsingEvaluate;
         this.page = null;
     }
@@ -60,6 +62,9 @@ class BrowserHelper {
         this.page = await context.newPage();
         if (this.defaultNavigationTimeout) {
             this.page.setDefaultNavigationTimeout(this.defaultNavigationTimeout);
+        }
+        if (this.defaultTimeout) {
+            this.page.setDefaultTimeout(this.defaultTimeout);
         }
         if (this.__downloadPath) {
             await this.page._client().send("Page.setDownloadBehavior", {
@@ -135,7 +140,7 @@ class BrowserHelper {
         const passwordElement = await page.$(loginDetails.passwordSelector);
         if (!(passwordElement !== null && (await this.isElementIsVisible(passwordElement)))) {
             const UsernameLoginSubmitSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[0] : loginDetails.loginButtonSelector
-            this.__debug("password field does not exist, submitting login form with username alone", UsernameLoginSubmitSelector);
+            this.__debug("password field does not exist, submitting login form with username only", UsernameLoginSubmitSelector);
             // password element does not exist, so we submit the username and wait for password element to appear
             if (this.__clickUsingEvaluate) {
                 await this.elementClickUsingEvaluate(UsernameLoginSubmitSelector);
@@ -192,12 +197,12 @@ class BrowserHelper {
                 loginDetails.loginSuccessSelector,
                 loginDetails.securityQuestionSelector,
                 loginDetails.twoFASelector
-            ].join(","), {visible: true, timeout: this.defaultNavigationTimeout});
+            ].filter((e) => !!e).join(), {visible: true, timeout: this.defaultNavigationTimeout});
 
-        const badCredentialsElement = await page.$(loginDetails.badCredentialsSelector);
-        const successfulLoginElement = await page.$(loginDetails.loginSuccessSelector);
-        const securityQuestionElement = await page.$(loginDetails.securityQuestionSelector);
-        const twoFAElement = await page.$(loginDetails.twoFASelector);
+        const badCredentialsElement = loginDetails.badCredentialsSelector ? await page.$(loginDetails.badCredentialsSelector) : null;
+        const successfulLoginElement = loginDetails.loginSuccessSelector ? await page.$(loginDetails.loginSuccessSelector) : null;
+        const securityQuestionElement = loginDetails.securityQuestionSelector ? await page.$(loginDetails.securityQuestionSelector) : null;
+        const twoFAElement = loginDetails.twoFASelector ? await page.$(loginDetails.twoFASelector) : null;
 
         // element might exist in the page but it's invisible so we must double-check that
         if (securityQuestionElement !== null && (await this.isElementIsVisible(securityQuestionElement))) {
