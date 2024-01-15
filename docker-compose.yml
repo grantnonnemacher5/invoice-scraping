@@ -12,4 +12,5 @@ services:
       - ./scrapers:/home/myuser/scrapers
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
-    command: [ "npm","run","start:centerpointenergy" ]
+    command: [ "npm","run","start:energymanagerconstellation" ]
+#    command: [ "npm","run","start:centerpointenergy" ]
