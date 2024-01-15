@@ -75,9 +75,10 @@ async function main() {
     }
 
     await browserHelper.closeBrowser();
+    process.exit();
 }
 
-const EXCLUDED_USERNAMES = ['********', 'utilities@energyprint.com']
+const EXCLUDED_USERNAMES = ['********']
 // TODO refactor this and move it to scraperHelpers and pass it utility_company_id (147 in this case) but kept here only as we start
 async function getAccounts() {
     const accounts = await db("utility_accounts")
