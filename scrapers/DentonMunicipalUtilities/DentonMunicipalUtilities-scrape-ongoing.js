@@ -48,7 +48,7 @@ async function main() {
         await page.goto(startUrl);
         await sleep(1000)
         await page.click('#signMeIn'); 
-        await page.waitForSelector('#ctl00_ctl00_cphBody_cphBodyLeft_txtEmailAddress')
+        await page.waitForSelector('#ctl00_ctl00_cphBody_cphBodyLeft_txtEmailAddress', {timeout: 180000})
         await sleep(1000)
         await page.type('#ctl00_ctl00_cphBody_cphBodyLeft_txtEmailAddress', online_access_username); 
         await page.type('#ctl00_ctl00_cphBody_cphBodyLeft_txtPassword', online_access_password); 
@@ -56,7 +56,7 @@ async function main() {
         console.log("logging in")
         await Promise.all([
           await page.click('#ctl00_ctl00_cphBody_cphBodyLeft_btnLogin'),
-          page.waitForSelector("a[href*='customergroupledger.aspx']")
+          page.waitForSelector("a[href*='customergroupledger.aspx']", {timeout: 180000})
         ])
         
         await page.click('a[href="CustomerGroupLedger.aspx?mode=open"]');
