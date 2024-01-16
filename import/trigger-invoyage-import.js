@@ -7,7 +7,9 @@ async function main() {
   await axios.post("https://live.energyprint.com/v1/admin/textract_bills/s3dir", 
     {
       dirName: `/bill_cache/invoyage/ongoing/${process.argv[2]}`,
-      inferAcctNum: true // Todo - get acct num rom scraped filenames
+      inferAcctNum: true,
+      auto: process.argv[3],
+      isSystem: true
     },
     {headers: {"Authorization": jwt}}
   )

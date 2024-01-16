@@ -68,7 +68,7 @@ async function main() {
     await browserHelper.closeBrowser();
 }
 const EXCLUDED_USERNAMES = ['********', 'utilities@energyprint.com']
-// we can refactor this and move it to scraperHelpers and pass it utility_company_id (54 in this case) but kept here only as we start
+// TODO can refactor this and move it to scraperHelpers and pass it utility_company_id (3 in this case) but kept here only as we start
 async function getAccounts() {
     const accounts = await db("utility_accounts")
         .where("delivery_method", "LIKE", "%online%")
