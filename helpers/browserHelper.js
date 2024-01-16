@@ -21,11 +21,17 @@ class BrowserHelper {
                 ]
             });
         }
-        this.launchOptions = _.merge(this.DEFAULT_LAUNCH_OPTIONS, launchOptions);
+        this.launchOptions = _.mergeWith(this.DEFAULT_LAUNCH_OPTIONS, launchOptions, (objValue, srcValue) => {
+            if (_.isArray(objValue)) {
+                return objValue.concat(srcValue);
+            }
+        });
         this.__debug = launchOptions.__debug || console.log
         this.__enablePageDebugging = launchOptions.__enablePageDebugging;
         this.__customUserAgent = launchOptions.__customUserAgent;
         this.__downloadPath = launchOptions.__downloadPath;
+        this.__proxyUsername = launchOptions.__proxyUsername;
+        this.__proxyPassword = launchOptions.__proxyPassword;
         this.defaultNavigationTimeout = launchOptions.defaultNavigationTimeout || process.env.DEFAULT_NAVIGATION_TIMEOUT_IN_SECONDS * 1000; // 60 seconds,
         this.defaultTimeout = launchOptions.defaultTimeout || process.env.DEFAULT_TIMEOUT_IN_SECONDS * 1000; // 60 seconds,
 
@@ -35,7 +41,7 @@ class BrowserHelper {
 
     async getBrowserInstance() {
         if (!this.browser) {
-            this.__debug("Launching the browser with launchOptions: ", JSON.stringify(this.launchOptions));
+            this.__debug("Launching the browser with launchOptions: ", JSON.stringify(_.omit(this.launchOptions, "__proxyPassword")));
             this.browser = await puppeteer.launch(this.launchOptions);
         }
         return this.browser;
@@ -71,6 +77,13 @@ class BrowserHelper {
                 behavior: "allow",
                 downloadPath: this.__downloadPath,
             })
+        }
+        if (this.launchOptions.args.some((arg) => arg.includes('--proxy-server'))) {
+            this.__debug("using proxy..", this.__proxyUsername, "*".repeat(this.__proxyPassword.length));
+            await this.page.authenticate({
+                username: this.__proxyUsername,
+                password: this.__proxyPassword
+            });
         }
         return this.page;
     }
@@ -164,11 +177,7 @@ class BrowserHelper {
         await randomSleepDuration(this.__debug);
         try {
             const loginButtonSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[1] : loginDetails.loginButtonSelector;
-            const promises = [
-                page.waitForNavigation({waitUntil: 'networkidle0'})
-            ]
-            promises.push(this.__clickUsingEvaluate ? this.elementClickUsingEvaluate(loginButtonSelector) : page.click(loginButtonSelector))
-            await Promise.all(promises)
+            await this.submitFormPromise(loginButtonSelector);
             await randomSleepDuration(this.__debug);
         } catch (e) {
             const debugMessage = `Failed to submit login form for ${loginDetails.online_access_username}`
@@ -273,6 +282,14 @@ class BrowserHelper {
             //if we are here, then only the downloadedFileName exists, so we rename it to downloadedFileName
             await renameFile(this.__downloadPath, downloadedFileName, targetBillFileName);
         }
+    }
+
+    async submitFormPromise(loginButtonSelector) {
+        const promises = [
+            this.page.waitForNavigation({waitUntil: 'networkidle0'})
+        ]
+        promises.push(this.__clickUsingEvaluate ? this.elementClickUsingEvaluate(loginButtonSelector) : this.page.click(loginButtonSelector))
+        await Promise.all(promises);
     }
 }
 
