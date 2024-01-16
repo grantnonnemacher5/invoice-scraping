@@ -8,7 +8,8 @@ async function main() {
     {
       dirName: `/bill_cache/invoyage/ongoing/${process.argv[2]}`,
       inferAcctNum: true,
-      auto: process.argv[3]
+      auto: process.argv[3],
+      isSystem: true
     },
     {headers: {"Authorization": jwt}}
   )
