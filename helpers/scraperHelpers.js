@@ -1,6 +1,7 @@
 const fs = require('fs');
 const fsPromise = fs.promises;
 const path = require('path');
+const {arrayUniq} = require("./arrayHelpers");
 
 function sleep(ms) {
     return new Promise((resolve) => {
@@ -49,11 +50,24 @@ async function filesExist(directory, filesNames) {
 
 }
 
+async function waitUntilFilesExist(path, files, downloadStartTime = Date.now(), downloadTimeout = 60000) {
+    while ((Date.now() - downloadStartTime) < downloadTimeout) {
+        try {
+            // wait until at least one of the files exists
+            await filesExist(path, arrayUniq(files));
+            break;
+        } catch (error) {
+            await randomSleepDuration(console.log, 1, 1); // check every 1 second
+        }
+    }
+}
+
 module.exports = {
     sleep,
     randomSleepDuration,
     ensureFolderExists,
     getCompanyNameFromFile,
     filesExist,
+    waitUntilFilesExist,
     renameFile
 }

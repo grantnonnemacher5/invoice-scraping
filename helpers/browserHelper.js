@@ -1,6 +1,6 @@
 const puppeteer = require('puppeteer');
 const _ = require('lodash');
-const {randomSleepDuration, renameFile, filesExist} = require("../helpers/scraperHelpers");
+const {randomSleepDuration, renameFile, filesExist, waitUntilFilesExist} = require("../helpers/scraperHelpers");
 const {arrayUniq} = require("../helpers/arrayHelpers");
 const usersAgents = require("../data/userAgents");
 
@@ -258,20 +258,8 @@ class BrowserHelper {
         }, targetBillFileName, fullUrl);
 
         // wait for download to finish
-        const downloadTimeout = 60000;
-        const downloadStartTime = Date.now();
-        // wait for download to finish
-
         // sometimes the downloaded attribute is ignored (different content-disposition header having a different name etc..) so we must check whether one of the files exists
-        while ((Date.now() - downloadStartTime) < downloadTimeout) {
-            try {
-                // wait until at least one of the files exists
-                await filesExist(this.__downloadPath, arrayUniq([downloadedFileName, targetBillFileName]));
-                break;
-            } catch (error) {
-                await randomSleepDuration(this.__debug, 1, 1); // check every 1 second
-            }
-        }
+        await waitUntilFilesExist(this.__downloadPath, [downloadedFileName, targetBillFileName]);
 
         // here at least one of the files must exist
         try {

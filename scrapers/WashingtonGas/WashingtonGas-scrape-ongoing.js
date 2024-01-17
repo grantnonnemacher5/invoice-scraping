@@ -6,9 +6,9 @@ const browserHelperClass = require("../../helpers/browserHelper");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
-    ensureFolderExists
+    ensureFolderExists,
+    waitUntilFilesExist
 } = require("../../helpers/scraperHelpers");
-const {DateTime} = require("luxon");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -31,19 +31,23 @@ let loginDetails = {
     passwordSelector: "#txtpwd",
     loginButtonSelector: "#btnlogin",
     loginSuccessSelector: "h1.godomornig",
+    badCredentialsSelector: ".toast.toast-error",
     invalidFormDataEntered: "span.error_messagecommon",
     online_access_username: '$$____________$$',
     online_access_password: '$$____________$$',
 };
 
 const dashboardSelectors = {
+    viewBillSelector: '#btnviewbill',
+    accountsItemInListSelector: '#UlddlAddress li',
+    invoiceNumberSelector: '#HdnInvoiceID_dashboard'
 }
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
-    const {uniqueAccounts, acctNums} = await getAccounts();
+    browserHelper.submitFormPromise = overrideSubmitFormPromise
 
     /*const uniqueAccounts = [
         {
@@ -54,7 +58,6 @@ async function main() {
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
-        browserHelper.submitFormPromise = overrideSubmitFormPromise
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         try {
             await browserHelper.logIn(loginDetails);
@@ -86,12 +89,70 @@ async function getAccounts() {
 }
 
 async function scrapeGlobalAccount(page, account) {
-    debug("global scrape...")
+    const accounts = await getAccountsListFromSelectDiv(page);
+    debug('Found', accounts.length, "accounts");
+    await randomSleepDuration(debug);
+    if (!accounts.length) {
+        return;
+    }
+    for (let i = 0; i < accounts.length; i++) {
+        debug("[", accounts[i].name, "] ----------- START  -----------");
+        await scrapeAccount(page, accounts[i], account);
+        await randomSleepDuration(debug)
+        debug("[", accounts[i].name, "] -----------  END   -----------");
+    }
+}
+
+async function scrapeAccount(page, account) {
+    // if we are already on the desired account page or not
+    if (account.number !== (await page.evaluate(() => window.databindtoreccuringgrid?.accountNumber))) {
+        await browserHelper.elementClickUsingEvaluate(`${dashboardSelectors.accountsItemInListSelector}[addressid="${account.addressId}"]`);
+    } else {
+        await page.reload();
+    }
+
+    let accountInvoices = []
+    await page.waitForResponse(async function (response) {
+        if (response.url().includes('/GetBillingHistory') && response.status() === 200) {
+            try {
+                const body = await response.json();
+                accountInvoices = accountInvoices.concat(JSON.parse(body.d).Data);
+            } catch (e) {
+                debug(e);
+            }
+            return true
+        }
+        return false
+    })
+    if (!accountInvoices.length) {
+        debug("[", account.name, "] : Found no invoices!")
+        return;
+    }
+    await randomSleepDuration(debug);
+    const mostRecentInvoice = accountInvoices[0];
+    const accountNumber = await page.evaluate(() => window.databindtoreccuringgrid?.accountNumber);
+    if (!accountNumber) {
+        debug("[", account.name, "] : Couldn't find the account number!..");
+        return;
+    }
+    const {invoiceDate, invoiceId} = mostRecentInvoice;
+    debug("[", account.name, "] : Found", accountInvoices.length, 'invoices. Downloading the most recent one...', invoiceId);
+    const billFileName = `${vendor}_${accountNumber}_${invoiceDate}_${invoiceId}.pdf`;
+    // set the pdf filename to some global window property
+    await page.evaluate((billFileName) => window.__billFileName = billFileName, billFileName);
+    // override the saveByteArray function they have to re-set the pdf file name
+    await page.addScriptTag({content: `${saveByteArray.toString()}`});
+    // dont click until the invoiceId is loaded in the html, otherwise we might face "No bill was generated error"
+    await page.waitForSelector(`${dashboardSelectors.invoiceNumberSelector}[value='${invoiceId}']`)
+    debug("[", account.name, "] : Downloading started", billFileName);
+    await browserHelper.elementClickUsingEvaluate(dashboardSelectors.viewBillSelector);
+    // wait for download to finish
+    await waitUntilFilesExist(browserHelper.__downloadPath, [billFileName]);
+    debug("[", account.name, "] : Downloading finished", billFileName);
 }
 
 async function overrideSubmitFormPromise(loginButtonSelector) {
     let retryCount = 0;
-    debug("logging in...", loginButtonSelector)
     while (retryCount < 3) {
         try {
             await browserHelper.elementClickUsingEvaluate(loginButtonSelector);
@@ -102,20 +163,39 @@ async function overrideSubmitFormPromise(loginButtonSelector) {
                         debug("response text", responseTXT);
                         return !(responseTXT.includes('Your login attempt was unsuccessful')); // this is thrown sometimes, probably a bot detected or might be related to the VPN/Proxy I'm using. Retrying, it typically works
                     } catch (e) {
-                        debug("Successfully logged in.");
                         return true;
                     }
                 }
                 return false
-            })
-            await browserHelper.page.waitForNetworkIdle();
+            }, {timeout: 10 * 1000})
+            await browserHelper.page.waitForSelector([loginDetails.loginSuccessSelector, loginDetails.badCredentialsSelector].join());
             break;
         } catch (e) {
             retryCount++;
-            await randomSleepDuration(debug, 5, 10)
-            debug(`Failed to submit the form. Retrying n=${retryCount}`, e);
+            await randomSleepDuration(debug);
         }
     }
+}
+
+async function getAccountsListFromSelectDiv(page) {
+    return await page.evaluate((selectSelector) => {
+        let accounts = document.querySelectorAll(selectSelector);
+        accounts = Array.from(accounts);
+        return accounts.map(account => ({
+            addressId: account.getAttribute('addressid'),
+            name: account.textContent.trim().replace('Default', ''),
+            number: account.textContent.trim().replace('Default', '').split(' ').pop()
+        }));
+    }, dashboardSelectors.accountsItemInListSelector);
+}
+
+function saveByteArray(reportName, byte) {
+    const blob = new Blob([byte]);
+    const link = document.createElement('a');
+    link.href = window.URL.createObjectURL(blob);
+    link.setAttribute('target', '_blank');
+    link.download = window.__billFileName; // this is the change vs the original method, which was reportName + '.pdf
+    link.click();
 }
 
 main()
