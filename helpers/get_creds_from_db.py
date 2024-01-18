@@ -17,11 +17,13 @@ def get_creds_from_db(utility_company_id):
 
             sql_query = """
             SELECT online_access_username, online_access_password, acct_num 
-            FROM utility_accounts 
+            FROM utility_accounts as ua
+            JOIN utility_account_meters as uam on uam.utility_account_id = ua.id
             WHERE delivery_method LIKE '%online%' 
-            AND status IN ('Active', 'Onboarding') 
+            AND ua.status IN ('Active', 'Onboarding') 
             AND utility_company_id = %s
             AND online_access_username IS NOT NULL
+            AND uam.billing_status NOT IN ("Login Issue", "Account Update")
             """
 
             cursor = connection.cursor()
