@@ -1,6 +1,6 @@
 const puppeteer = require('puppeteer');
 const _ = require('lodash');
-const {randomSleepDuration, renameFile, filesExist} = require("../helpers/scraperHelpers");
+const {randomSleepDuration, renameFile, filesExist, waitUntilFilesExist} = require("../helpers/scraperHelpers");
 const {arrayUniq} = require("../helpers/arrayHelpers");
 const usersAgents = require("../data/userAgents");
 
@@ -21,11 +21,17 @@ class BrowserHelper {
                 ]
             });
         }
-        this.launchOptions = _.merge(this.DEFAULT_LAUNCH_OPTIONS, launchOptions);
+        this.launchOptions = _.mergeWith(this.DEFAULT_LAUNCH_OPTIONS, launchOptions, (objValue, srcValue) => {
+            if (_.isArray(objValue)) {
+                return objValue.concat(srcValue);
+            }
+        });
         this.__debug = launchOptions.__debug || console.log
         this.__enablePageDebugging = launchOptions.__enablePageDebugging;
         this.__customUserAgent = launchOptions.__customUserAgent;
         this.__downloadPath = launchOptions.__downloadPath;
+        this.__proxyUsername = launchOptions.__proxyUsername;
+        this.__proxyPassword = launchOptions.__proxyPassword;
         this.defaultNavigationTimeout = launchOptions.defaultNavigationTimeout || process.env.DEFAULT_NAVIGATION_TIMEOUT_IN_SECONDS * 1000; // 60 seconds,
         this.defaultTimeout = launchOptions.defaultTimeout || process.env.DEFAULT_TIMEOUT_IN_SECONDS * 1000; // 60 seconds,
 
@@ -35,7 +41,7 @@ class BrowserHelper {
 
     async getBrowserInstance() {
         if (!this.browser) {
-            this.__debug("Launching the browser with launchOptions: ", JSON.stringify(this.launchOptions));
+            this.__debug("Launching the browser with launchOptions: ", JSON.stringify(_.omit(this.launchOptions, "__proxyPassword")));
             this.browser = await puppeteer.launch(this.launchOptions);
         }
         return this.browser;
@@ -71,6 +77,13 @@ class BrowserHelper {
                 behavior: "allow",
                 downloadPath: this.__downloadPath,
             })
+        }
+        if (this.launchOptions.args && this.launchOptions.args.some((arg) => arg.includes('--proxy-server'))) {
+            this.__debug("using proxy..", this.__proxyUsername, "*".repeat(this.__proxyPassword.length));
+            await this.page.authenticate({
+                username: this.__proxyUsername,
+                password: this.__proxyPassword
+            });
         }
         return this.page;
     }
@@ -113,62 +126,60 @@ class BrowserHelper {
     }
 
     async logIn(loginDetails, page) {
-        if (!page) {
-            page = await this.getPage();
-        }
-        const userAgent = this.__customUserAgent || this.getUserAgentForUsername(loginDetails.online_access_username);
-        this.__debug(loginDetails.online_access_username, "Logging in with user agent", userAgent);
-        await page.setUserAgent(userAgent);
-        await page.goto(loginDetails.loginUrl);
-        await randomSleepDuration(this.__debug);
-        await page.waitForSelector(loginDetails.usernameSelector, {
-            visible: true,
-            timeout: this.defaultNavigationTimeout
-        });
-
-        // possibility to remove custom form input attributes
-        if (loginDetails.removeCustomAttribute) {
-            await page.evaluate((selector, customAttribute) => {
-                document.querySelector(selector)?.removeAttribute(customAttribute);
-            }, loginDetails.removeCustomAttribute.selector, loginDetails.removeCustomAttribute.attribute);
-        }
-
-        await page.type(loginDetails.usernameSelector, loginDetails.online_access_username, {delay: 100});
-        await randomSleepDuration(this.__debug);
-
-        // for some companies, username & password are in separate pages, we should handle this as well
-        const passwordElement = await page.$(loginDetails.passwordSelector);
-        if (!(passwordElement !== null && (await this.isElementIsVisible(passwordElement)))) {
-            const UsernameLoginSubmitSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[0] : loginDetails.loginButtonSelector
-            this.__debug("password field does not exist, submitting login form with username only", UsernameLoginSubmitSelector);
-            // password element does not exist, so we submit the username and wait for password element to appear
-            if (this.__clickUsingEvaluate) {
-                await this.elementClickUsingEvaluate(UsernameLoginSubmitSelector);
-            } else {
-                await page.click(UsernameLoginSubmitSelector)
+        try {   
+            if (!page) {
+                page = await this.getPage();
             }
-            this.__debug("submitted username form successfully");
+            const userAgent = this.__customUserAgent || this.getUserAgentForUsername(loginDetails.online_access_username);
+            this.__debug(loginDetails.online_access_username, "Logging in with user agent", userAgent);
+            await page.setUserAgent(userAgent);
+            await page.goto(loginDetails.loginUrl);
             await randomSleepDuration(this.__debug);
-            await page.waitForSelector([loginDetails.passwordSelector, loginDetails.badCredentialsSelector].join(), {
+            await page.waitForSelector(loginDetails.usernameSelector, {
                 visible: true,
                 timeout: this.defaultNavigationTimeout
             });
-            const badCredentialsElement = await page.$(loginDetails.badCredentialsSelector);
-            if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
-                const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
-                throw new Error("Bad credentials | " + errorMessage);
-            }
-        }
 
-        await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
-        await randomSleepDuration(this.__debug);
+            // possibility to remove custom form input attributes
+            if (loginDetails.removeCustomAttribute) {
+                await page.evaluate((selector, customAttribute) => {
+                    document.querySelector(selector)?.removeAttribute(customAttribute);
+                }, loginDetails.removeCustomAttribute.selector, loginDetails.removeCustomAttribute.attribute);
+            }
+
+            await page.type(loginDetails.usernameSelector, loginDetails.online_access_username, {delay: 100});
+            await randomSleepDuration(this.__debug);
+
+            // for some companies, username & password are in separate pages, we should handle this as well
+            const passwordElement = await page.$(loginDetails.passwordSelector);
+            if (!(passwordElement !== null && (await this.isElementIsVisible(passwordElement)))) {
+                const UsernameLoginSubmitSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[0] : loginDetails.loginButtonSelector
+                this.__debug("password field does not exist, submitting login form with username only", UsernameLoginSubmitSelector);
+                // password element does not exist, so we submit the username and wait for password element to appear
+                if (this.__clickUsingEvaluate) {
+                    await this.elementClickUsingEvaluate(UsernameLoginSubmitSelector);
+                } else {
+                    await page.click(UsernameLoginSubmitSelector)
+                }
+                this.__debug("submitted username form successfully");
+                await randomSleepDuration(this.__debug);
+                await page.waitForSelector([loginDetails.passwordSelector, loginDetails.badCredentialsSelector].join(), {
+                    visible: true,
+                    timeout: this.defaultNavigationTimeout
+                });
+                const badCredentialsElement = await page.$(loginDetails.badCredentialsSelector);
+                if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
+                    const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
+                    throw new Error("Bad credentials | " + errorMessage);
+                }
+            }
+
+            await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
+            await randomSleepDuration(this.__debug);
+        } catch(e) { console.log(e )}
         try {
             const loginButtonSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[1] : loginDetails.loginButtonSelector;
-            const promises = [
-                page.waitForNavigation({waitUntil: 'networkidle0'})
-            ]
-            promises.push(this.__clickUsingEvaluate ? this.elementClickUsingEvaluate(loginButtonSelector) : page.click(loginButtonSelector))
-            await Promise.all(promises)
+            await this.submitFormPromise(loginButtonSelector);
             await randomSleepDuration(this.__debug);
         } catch (e) {
             const debugMessage = `Failed to submit login form for ${loginDetails.online_access_username}`
@@ -249,20 +260,8 @@ class BrowserHelper {
         }, targetBillFileName, fullUrl);
 
         // wait for download to finish
-        const downloadTimeout = 60000;
-        const downloadStartTime = Date.now();
-        // wait for download to finish
-
         // sometimes the downloaded attribute is ignored (different content-disposition header having a different name etc..) so we must check whether one of the files exists
-        while ((Date.now() - downloadStartTime) < downloadTimeout) {
-            try {
-                // wait until at least one of the files exists
-                await filesExist(this.__downloadPath, arrayUniq([downloadedFileName, targetBillFileName]));
-                break;
-            } catch (error) {
-                await randomSleepDuration(this.__debug, 1, 1); // check every 1 second
-            }
-        }
+        await waitUntilFilesExist(this.__downloadPath, [downloadedFileName, targetBillFileName]);
 
         // here at least one of the files must exist
         try {
@@ -273,6 +272,14 @@ class BrowserHelper {
             //if we are here, then only the downloadedFileName exists, so we rename it to downloadedFileName
             await renameFile(this.__downloadPath, downloadedFileName, targetBillFileName);
         }
+    }
+
+    async submitFormPromise(loginButtonSelector) {
+        const promises = [
+            this.page.waitForNavigation({waitUntil: 'networkidle0'})
+        ]
+        promises.push(this.__clickUsingEvaluate ? this.elementClickUsingEvaluate(loginButtonSelector) : this.page.click(loginButtonSelector))
+        await Promise.all(promises);
     }
 }
 
