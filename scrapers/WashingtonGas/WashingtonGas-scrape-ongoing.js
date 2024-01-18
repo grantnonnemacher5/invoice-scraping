@@ -55,6 +55,7 @@ async function main() {
             online_access_password: '___!'
         },
     ]*/
+    const {uniqueAccounts} = await getAccounts();
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;

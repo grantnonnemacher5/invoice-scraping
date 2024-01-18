@@ -78,7 +78,7 @@ class BrowserHelper {
                 downloadPath: this.__downloadPath,
             })
         }
-        if (this.launchOptions.args.some((arg) => arg.includes('--proxy-server'))) {
+        if (this.launchOptions.args && this.launchOptions.args.some((arg) => arg.includes('--proxy-server'))) {
             this.__debug("using proxy..", this.__proxyUsername, "*".repeat(this.__proxyPassword.length));
             await this.page.authenticate({
                 username: this.__proxyUsername,
@@ -126,55 +126,57 @@ class BrowserHelper {
     }
 
     async logIn(loginDetails, page) {
-        if (!page) {
-            page = await this.getPage();
-        }
-        const userAgent = this.__customUserAgent || this.getUserAgentForUsername(loginDetails.online_access_username);
-        this.__debug(loginDetails.online_access_username, "Logging in with user agent", userAgent);
-        await page.setUserAgent(userAgent);
-        await page.goto(loginDetails.loginUrl);
-        await randomSleepDuration(this.__debug);
-        await page.waitForSelector(loginDetails.usernameSelector, {
-            visible: true,
-            timeout: this.defaultNavigationTimeout
-        });
-
-        // possibility to remove custom form input attributes
-        if (loginDetails.removeCustomAttribute) {
-            await page.evaluate((selector, customAttribute) => {
-                document.querySelector(selector)?.removeAttribute(customAttribute);
-            }, loginDetails.removeCustomAttribute.selector, loginDetails.removeCustomAttribute.attribute);
-        }
-
-        await page.type(loginDetails.usernameSelector, loginDetails.online_access_username, {delay: 100});
-        await randomSleepDuration(this.__debug);
-
-        // for some companies, username & password are in separate pages, we should handle this as well
-        const passwordElement = await page.$(loginDetails.passwordSelector);
-        if (!(passwordElement !== null && (await this.isElementIsVisible(passwordElement)))) {
-            const UsernameLoginSubmitSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[0] : loginDetails.loginButtonSelector
-            this.__debug("password field does not exist, submitting login form with username only", UsernameLoginSubmitSelector);
-            // password element does not exist, so we submit the username and wait for password element to appear
-            if (this.__clickUsingEvaluate) {
-                await this.elementClickUsingEvaluate(UsernameLoginSubmitSelector);
-            } else {
-                await page.click(UsernameLoginSubmitSelector)
+        try {   
+            if (!page) {
+                page = await this.getPage();
             }
-            this.__debug("submitted username form successfully");
+            const userAgent = this.__customUserAgent || this.getUserAgentForUsername(loginDetails.online_access_username);
+            this.__debug(loginDetails.online_access_username, "Logging in with user agent", userAgent);
+            await page.setUserAgent(userAgent);
+            await page.goto(loginDetails.loginUrl);
             await randomSleepDuration(this.__debug);
-            await page.waitForSelector([loginDetails.passwordSelector, loginDetails.badCredentialsSelector].join(), {
+            await page.waitForSelector(loginDetails.usernameSelector, {
                 visible: true,
                 timeout: this.defaultNavigationTimeout
             });
-            const badCredentialsElement = await page.$(loginDetails.badCredentialsSelector);
-            if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
-                const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
-                throw new Error("Bad credentials | " + errorMessage);
-            }
-        }
 
-        await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
-        await randomSleepDuration(this.__debug);
+            // possibility to remove custom form input attributes
+            if (loginDetails.removeCustomAttribute) {
+                await page.evaluate((selector, customAttribute) => {
+                    document.querySelector(selector)?.removeAttribute(customAttribute);
+                }, loginDetails.removeCustomAttribute.selector, loginDetails.removeCustomAttribute.attribute);
+            }
+
+            await page.type(loginDetails.usernameSelector, loginDetails.online_access_username, {delay: 100});
+            await randomSleepDuration(this.__debug);
+
+            // for some companies, username & password are in separate pages, we should handle this as well
+            const passwordElement = await page.$(loginDetails.passwordSelector);
+            if (!(passwordElement !== null && (await this.isElementIsVisible(passwordElement)))) {
+                const UsernameLoginSubmitSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[0] : loginDetails.loginButtonSelector
+                this.__debug("password field does not exist, submitting login form with username only", UsernameLoginSubmitSelector);
+                // password element does not exist, so we submit the username and wait for password element to appear
+                if (this.__clickUsingEvaluate) {
+                    await this.elementClickUsingEvaluate(UsernameLoginSubmitSelector);
+                } else {
+                    await page.click(UsernameLoginSubmitSelector)
+                }
+                this.__debug("submitted username form successfully");
+                await randomSleepDuration(this.__debug);
+                await page.waitForSelector([loginDetails.passwordSelector, loginDetails.badCredentialsSelector].join(), {
+                    visible: true,
+                    timeout: this.defaultNavigationTimeout
+                });
+                const badCredentialsElement = await page.$(loginDetails.badCredentialsSelector);
+                if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
+                    const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
+                    throw new Error("Bad credentials | " + errorMessage);
+                }
+            }
+
+            await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
+            await randomSleepDuration(this.__debug);
+        } catch(e) { console.log(e )}
         try {
             const loginButtonSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[1] : loginDetails.loginButtonSelector;
             await this.submitFormPromise(loginButtonSelector);
