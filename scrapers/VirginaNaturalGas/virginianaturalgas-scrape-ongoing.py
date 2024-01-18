@@ -72,40 +72,59 @@ def run(playwright, user, passw):
                     download.save_as(f"pdfs/VirginiaNaturalGas/VirginiaNaturalGas_{account_number}_{new_date_str}.pdf")
                 except:
                     continue
-        while True:
-            process_page()  # Process the current page
+#NEW LOGIC, ALSO WORKS
+        selector = 'a[data-swhglnk="true"]'
+        page_elements = page.query_selector_all(selector)
+        page_texts = [element.inner_text() for element in page_elements]
+        page_list = [text for text in page_texts if text.isdigit() and text != '1']
+        print(page_list)
+        process_page()
+        time.sleep(30)
+        for pageno in page_list:
+            page.goto(f'https://customerportal.southerncompany.com/Account/AccountList?page={pageno}')
+            time.sleep(10)
+            process_page()
             time.sleep(30)
 
-            # Find the pagination footer
-            pagination_footer = page.query_selector("#tablescroll > tfoot > tr > td")
-            if pagination_footer:
-                # Find all <a> tags within the footer
-                links = pagination_footer.query_selector_all("a")
 
-                # Find the link with text '>'
-                next_page_link = None
-                for link in links:
-                    if link.inner_text() == '>':
-                        next_page_link = link
-                        break
 
-                # If the next page link is found, click it and wait for the page to load
-                if next_page_link:
-                    next_page_link.click()
-                    page.wait_for_load_state("networkidle")  # Wait for the next page to load
-                else:
-                    break  # No more pages, exit the loop
-            else:
-                break  # No pagination footer found, exit the loop
+
+#OLD LOGIC , WORKS FOR ME
+        # while True:
+        #     process_page()  # Process the current page
+        #     time.sleep(30)
+
+        #     # Find the pagination footer
+        #     pagination_footer = page.query_selector("#tablescroll > tfoot > tr > td")
+        #     if pagination_footer:
+        #         # Find all <a> tags within the footer
+        #         links = pagination_footer.query_selector_all("a")
+
+        #         # Find the link with text '>'
+        #         next_page_link = None
+        #         for link in links:
+        #             if link.inner_text() == '>':
+        #                 next_page_link = link
+        #                 break
+
+        #         # If the next page link is found, click it and wait for the page to load
+        #         if next_page_link:
+        #             next_page_link.click()
+        #             page.wait_for_load_state("networkidle")  # Wait for the next page to load
+        #         else:
+        #             break  # No more pages, exit the loop
+        #     else:
+        #         break  # No pagination footer found, exit the loop
 
     except Exception as e:
         print(f"An error occurred: {e}")
     finally:
+        page.click('#login-status')
+        time.sleep(10)
         browser.close()
 
 creds = [{"username": os.getenv("VNGAS_USERNAME"), "password": os.getenv("VNGAS_PASSWORD")}]
 with sync_playwright() as playwright:
     for cred in creds:
         run(playwright,cred['username'],cred['password'])
-
 
