@@ -8,7 +8,8 @@
     "start:atmostenergy": "node scrapers/AtmosEnergy/AtmosEnergy-scrape-ongoing.js --inspect",
     "start:centerpointenergy": "node scrapers/CenterPointEnergy/CenterPointEnergy-scrape-ongoing.js --inspect",
     "start:energymanagerconstellation": "node scrapers/EnergyManagerConstellation/EnergyManagerConstellation-scrape-ongoing.js --inspect",
-    "start:washingtongas": "node scrapers/WashingtonGas/WashingtonGas-scrape-ongoing.js --inspect"
+    "start:washingtongas": "node scrapers/WashingtonGas/WashingtonGas-scrape-ongoing.js --inspect",
+    "start:cityofankeny": "node scrapers/CityOfAnkeny/CityOfAnkeny-scrape-ongoing.js --inspect"
   },
   "repository": {
     "type": "git",
@@ -28,6 +29,8 @@
     "lodash": "^4.17.21",
     "luxon": "^3.4.4",
     "mysql": "^2.18.1",
-    "puppeteer": "^21.7.0"
+    "puppeteer": "^21.7.0",
+    "puppeteer-extra": "^3.3.6",
+    "puppeteer-extra-plugin-recaptcha": "^3.6.8"
   }
 }
