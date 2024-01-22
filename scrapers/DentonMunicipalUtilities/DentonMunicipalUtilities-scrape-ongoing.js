@@ -5,7 +5,7 @@ const {arrayUniq} = require("../../helpers/arrayHelpers")
 const {sleep} = require("../../helpers/scraperHelpers")
 const { DateTime } = require('luxon');
 const puppeteer = require('puppeteer');
-
+const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
 function isDateWithinLastDay(date) {
   const now = DateTime.now();
 
@@ -36,8 +36,9 @@ async function main() {
 
     const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username )
     console.log(uniqueAccounts)
+    await deleteFileIfExists("pdfs/Webview.pdf")
 
-     const startUrl = "https://www.invoicecloud.com/dentontx"
+    const startUrl = "https://www.invoicecloud.com/dentontx"
 
     for (let i in uniqueAccounts) {
         let account = uniqueAccounts[i]
@@ -101,18 +102,18 @@ async function main() {
 
               console.log("looking at ", acctNum)
               
-              // Find the 'View Invoice' link and click it to open in a new tab
               const viewInvoiceLink = await row.$('a[aria-label*="View invoice"]');
               if (viewInvoiceLink) {
                 console.log(viewInvoiceLink)
                 await sleep(2000) 
                 await page.evaluate(el => el.click(), viewInvoiceLink);
-                await sleep(2000)
+                await sleep(4000)
+                await waitUntilFilesExist("pdfs/", ["Webview.pdf"])
                 const newFileName = `pdfs/DentonMunicipalUtilities/DentonMunicipalUtilities_${acctNum || online_access_username}_${formattedDate}.pdf`
                 try {
                   await fs.rename("pdfs/Webview.pdf", newFileName)
                 } catch(e) {
-                  console.log("file not found for ", acctNum)
+                  console.log("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!file not found for ", acctNum)
                 }
                 
               }
