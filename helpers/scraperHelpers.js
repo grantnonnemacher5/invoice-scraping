@@ -73,13 +73,21 @@ async function waitUntilFilesExist(path, files, downloadStartTime = Date.now(), 
     }
 }
 
+async function ensureFileIsSavedWithCorrectName(__downloadPath, targetBillFileName, downloadedFileName) {
+    try {
+        await filesExist(__downloadPath, [targetBillFileName]);
+    } catch (error) {
+        await renameFile(__downloadPath, downloadedFileName, targetBillFileName);
+    }
+}
+
 module.exports = {
     sleep,
     randomSleepDuration,
     ensureFolderExists,
     getCompanyNameFromFile,
-    filesExist,
     waitUntilFilesExist,
     renameFile,
-    deleteFileIfExists
+    deleteFileIfExists,
+    ensureFileIsSavedWithCorrectName
 }
