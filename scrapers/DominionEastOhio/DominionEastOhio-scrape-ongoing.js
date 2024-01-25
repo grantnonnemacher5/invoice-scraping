@@ -79,7 +79,7 @@ async function getAccounts() {
     const accounts = await db("utility_accounts")
         .where("delivery_method", "LIKE", "%online%")
         .whereIn("status", ["Active", "Onboarding"])
-        .whereIn("online_access_username", ["EPChippewa", "EPBrecksville", "EPMagnificat", "EPAshtabulaCounty", "cwtreasurer", "EPMaplewoodSchools", "EPEastCleveland", "EPShakerHeights", "EPSpringfieldSchools"])
+        .whereIn("online_access_username", ["cwtreasurer"])
         .andWhere({utility_company_id: 38})
         .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
@@ -155,7 +155,7 @@ async function scrapeAccount(page, account) {
         return;
     }
     const invoiceDate = getInvoiceDateFromFileName(invoiceFileNameFromServer);
-    const accountNumber = account.name;
+    const accountNumber = account.name.replace(/[^\d]/g, "");
 
     // there's no unique information about the Invoice number, so we simply use the account name and the invoice's date as the pdf file name
     const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
