@@ -79,6 +79,7 @@ async function getAccounts() {
     const accounts = await db("utility_accounts")
         .where("delivery_method", "LIKE", "%online%")
         .whereIn("status", ["Active", "Onboarding"])
+        .whereIn("online_access_username", ["EPChippewa", "EPBrecksville", "EPMagnificat", "EPAshtabulaCounty", "cwtreasurer", "EPMaplewoodSchools", "EPEastCleveland", "EPShakerHeights", "EPSpringfieldSchools"])
         .andWhere({utility_company_id: 38})
         .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
@@ -101,6 +102,12 @@ async function scrapeGlobalAccount(page, account) {
         await scrapeAccount(page, accounts[i]);
         await randomSleepDuration(debug);
         debug(`[${account.online_access_username}]: END scraping account [${accounts[i].name}]: ${i + 1} of ${accounts.length} `);
+    }
+    if (!accounts.length) {
+        await randomSleepDuration(debug);
+        const acctNum = await page.$eval('#spnAccountNameNumber', el => el.innerText.trim());
+        await scrapeAccount(page, {name: acctNum});
+        await randomSleepDuration(debug);
     }
 }
 
