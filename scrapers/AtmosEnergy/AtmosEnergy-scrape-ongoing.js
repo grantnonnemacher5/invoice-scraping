@@ -18,7 +18,7 @@ async function main() {
                             .andWhere({utility_company_id: 44})
                             .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter( a => a.online_access_username && a.online_access_username == 'fr5300')
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter( a => a.online_access_username)
     console.log(uniqueAccounts)
     await deleteFileIfExists("pdfs/my.pdf")
     const browser = await puppeteer.launch({ 
@@ -47,10 +47,8 @@ async function main() {
         const navigationPromise = page.waitForNavigation({timeout: 300000});
 
         console.log("logging in...")
-        await Promise.all(
-            [page.click('#authenticate_button_Login'),
-            navigationPromise]
-        )
+        await page.click('#authenticate_button_Login'),
+        await navigationPromise;
 
         console.log("looking for accountLinks...")
         const accountLinks = await page.$$eval("a.btnCommon.btnCompact", anchors => {
@@ -70,10 +68,10 @@ async function main() {
             const params = new URLSearchParams(new URL(accountLink).search);
             const acctNum = params.get('accountNumber');
 
-            let accountNavigationPromise = page.waitForNavigation();
+            let accountNavigationPromise = page.waitForNavigation({timeout: 300000});
             await page.goto(accountLink)
             await accountNavigationPromise;
-            let billNavigationPromise = page.waitForNavigation()
+            let billNavigationPromise = page.waitForNavigation({timeout: 300000})
             await page.click(`a[title="${billLinkTitle}"]`)
             await billNavigationPromise;
             
@@ -104,7 +102,7 @@ async function main() {
 
             await sleep(4000)
         }
-        const logoutPromise = page.waitForNavigation();
+        const logoutPromise = page.waitForNavigation({timeout: 300000});
         page.click(".logoutBtn a")
         console.log("logging out...")
         await logoutPromise;

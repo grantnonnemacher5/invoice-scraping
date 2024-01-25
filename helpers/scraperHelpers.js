@@ -20,7 +20,7 @@ async function deleteFileIfExists(filePath) {
     }
 }
 
-async function randomSleepDuration(debug, min = 5, max = 15) {
+async function randomSleepDuration(debug, min = 1, max = 5) {
     const sleepDuration = Math.floor(Math.random() * (max - min + 1)) + min;
     debug("sleeping for", sleepDuration, "second");
     await sleep(sleepDuration * 1000);

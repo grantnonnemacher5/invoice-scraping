@@ -11,6 +11,7 @@ param (
 
 
 $bucketName = 'energyprint-production'
+# $bucketName = 'energyprint-qa'
 $keyPrefix = "bill_cache/invoyage/ongoing/$scrapeDir/"
 
 Write-Host "Finding existing objects..."
