@@ -4,6 +4,7 @@ const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const {
+    sleep,
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
@@ -55,6 +56,8 @@ async function main() {
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
+        debug("Doing long sleep...")
+        await sleep(300000)
     }
 
     await browserHelper.closeBrowser();
@@ -79,7 +82,6 @@ async function getAccounts() {
     const accounts = await db("utility_accounts")
         .where("delivery_method", "LIKE", "%online%")
         .whereIn("status", ["Active", "Onboarding"])
-        .whereIn("online_access_username", ["cwtreasurer"])
         .andWhere({utility_company_id: 38})
         .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
