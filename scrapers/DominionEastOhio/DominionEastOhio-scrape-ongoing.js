@@ -9,7 +9,8 @@ const {
     getCompanyNameFromFile,
     ensureFolderExists,
     waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName
+    ensureFileIsSavedWithCorrectName, 
+    deleteFileIfExists
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
@@ -41,8 +42,9 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
-
+    
     const {uniqueAccounts} = await getAccounts();
+    await sleep(300000)
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -85,7 +87,7 @@ async function getAccounts() {
         .andWhere({utility_company_id: 38})
         .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username)).slice(12)
     debug(uniqueAccounts);
     return {uniqueAccounts, acctNums};
 }
@@ -166,6 +168,7 @@ async function scrapeAccount(page, account) {
 
     await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, invoiceFileNameFromServer]);
     await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
+    await deleteFileIfExists(`${browserHelper.__downloadPath}\\${invoiceFileNameFromServer}`)
     debug(`[${account.name}]: ${targetBillFileName} Download finished.`);
 }
 
