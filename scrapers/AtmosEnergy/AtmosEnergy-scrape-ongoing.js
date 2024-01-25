@@ -5,9 +5,10 @@ const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const {sleep} = require("../../helpers/scraperHelpers")
 
+const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
 const puppeteer = require('puppeteer');
 
-
+const SUMMARY_ACCOUNTS = ["fr5300"]
 
 async function main() {
 
@@ -17,9 +18,9 @@ async function main() {
                             .andWhere({utility_company_id: 44})
                             .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && a.online_access_username != "fr5300")
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter( a => a.online_access_username && a.online_access_username == 'fr5300')
     console.log(uniqueAccounts)
-
+    await deleteFileIfExists("pdfs/my.pdf")
     const browser = await puppeteer.launch({ 
         headless: false,
         defaultViewport: null,
@@ -91,7 +92,8 @@ async function main() {
                     await sleep(2000)
                     await pdfLinks[0].click()
                     await sleep(5000)
-                    const newFileName = `pdfs/AtmosEnergy/AtmosEnergy-${acctNum || acct_num || online_access_username}-${formatDateToYYYYMMDD(dueDate)}.pdf`
+                    await waitUntilFilesExist("pdfs/", ["my.pdf"])
+                    const newFileName = `pdfs/AtmosEnergy/AtmosEnergy-${SUMMARY_ACCOUNTS.includes(online_access_username) ? online_access_username : (acctNum || acct_num || online_access_username)}-${formatDateToYYYYMMDD(dueDate)}.pdf`
                     try {
                         await fs.rename("pdfs/my.pdf", newFileName)
                     } catch(e) {

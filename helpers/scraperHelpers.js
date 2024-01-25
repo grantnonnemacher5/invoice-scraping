@@ -9,6 +9,17 @@ function sleep(ms) {
     });
 }
 
+async function deleteFileIfExists(filePath) {
+    try {
+        await fsPromise.unlink(filePath);
+        console.log(`File '${filePath}' successfully deleted`);
+    } catch (error) {
+        if (error.code !== 'ENOENT') {
+            console.error('Error occurred:', error);
+        }
+    }
+}
+
 async function randomSleepDuration(debug, min = 5, max = 15) {
     const sleepDuration = Math.floor(Math.random() * (max - min + 1)) + min;
     debug("sleeping for", sleepDuration, "second");
@@ -76,5 +87,7 @@ module.exports = {
     ensureFolderExists,
     getCompanyNameFromFile,
     waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName,
+    renameFile,
+    deleteFileIfExists,
+    ensureFileIsSavedWithCorrectName
 }

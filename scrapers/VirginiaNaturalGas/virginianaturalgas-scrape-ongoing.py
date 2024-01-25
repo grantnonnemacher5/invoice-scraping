@@ -82,10 +82,9 @@ def run(playwright, user, passw):
             browser.close()
 
 unique_accounts, acct_nums = get_creds_from_db(336)
-unique_accounts= unique_accounts[8:-1]
+unique_accounts= unique_accounts
 print(unique_accounts)
 creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
-creds = creds
 with sync_playwright() as playwright:
     for cred in creds:
         print(f"Scraping cred {cred['username']}")
