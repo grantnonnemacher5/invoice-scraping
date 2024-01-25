@@ -2,8 +2,13 @@ from playwright.sync_api import sync_playwright
 import time
 from datetime import datetime
 import os
-
-
+import sys
+script_dir = os.path.dirname(__file__) 
+parent_dir = os.path.dirname(script_dir) 
+grandparent_dir = os.path.dirname(parent_dir) 
+helpers_dir = os.path.join(grandparent_dir, 'helpers')
+sys.path.append(helpers_dir)
+from get_creds_from_db import get_creds_from_db
 
 def remove_last_slash(text):
     # Find the last occurrence of '/'
@@ -41,6 +46,7 @@ def run(playwright, user, passw):
     browser = playwright.chromium.launch(headless=False)  # Set headless=False if you want to see the browser
     context = browser.new_context(accept_downloads=True)
     page = context.new_page()
+    page.set_default_timeout(60000)
 
     try:
         # Navigate to the login page
@@ -93,11 +99,18 @@ def run(playwright, user, passw):
     except Exception as e:
         print(f"An error occurred: {e}")
     finally:
-        page.click('#login-status')
+        page.click(".forge-icon-button.mdc-ripple-upgraded--unbounded.mdc-ripple-upgraded[aria-label='View profile card']")
+        time.sleep(5)
+        page.click("#sign-out-button")
         time.sleep(10)
         browser.close()
 
-creds = [{"username": os.getenv("MUSTANG_USERNAME"), "password": os.getenv("MUSTANG_PASSWORD")}]
+unique_accounts, acct_nums = get_creds_from_db(1057)
+unique_accounts= unique_accounts
+print(unique_accounts)
+creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
+
 with sync_playwright() as playwright:
     for cred in creds:
+        print(creds)
         run(playwright,cred['username'],cred['password'])
