@@ -11,6 +11,7 @@
     "start:washingtongas": "node scrapers/WashingtonGas/WashingtonGas-scrape-ongoing.js --inspect",
     "start:cityofankeny": "node scrapers/CityOfAnkeny/CityOfAnkeny-scrape-ongoing.js --inspect",
     "start:dominioneastohio": "node scrapers/DominionEastOhio/DominionEastOhio-scrape-ongoing.js --inspect"
+    "start:bahamaspowerandlight": "node scrapers/BahamasPowerAndLight/BahamasPowerAndLight-scrape-ongoing.js --inspect"
   },
   "repository": {
     "type": "git",
@@ -32,6 +33,7 @@
     "mysql": "^2.18.1",
     "puppeteer": "^21.7.0",
     "puppeteer-extra": "^3.3.6",
-    "puppeteer-extra-plugin-recaptcha": "^3.6.8"
+    "puppeteer-extra-plugin-recaptcha": "^3.6.8",
+    "puppeteer-extra-plugin-stealth": "^2.11.2"
   }
 }
