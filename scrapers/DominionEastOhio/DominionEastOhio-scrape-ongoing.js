@@ -59,7 +59,7 @@ async function main() {
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         debug("Doing long sleep...")
-        await sleep(300000)
+        await sleep(600000)
     }
 
     await browserHelper.closeBrowser();
@@ -87,7 +87,7 @@ async function getAccounts() {
         .andWhere({utility_company_id: 38})
         .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username)).slice(12)
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username)).slice(2)
     debug(uniqueAccounts);
     return {uniqueAccounts, acctNums};
 }
@@ -160,6 +160,17 @@ async function scrapeAccount(page, account) {
     }
     const invoiceDate = getInvoiceDateFromFileName(invoiceFileNameFromServer);
     const accountNumber = account.name.replace(/[^\d]/g, "");
+
+    // function removeRepeated(str) {
+    //     for (let i = 1; i <= str.length / 2; i++) {
+    //       let pattern = str.substring(0, i);
+    //       let repeated = pattern.repeat(str.length / pattern.length);
+    //       if (str === repeated) {
+    //         return pattern;
+    //       }
+    //     }
+    //     return str;
+    //   }
 
     // there's no unique information about the Invoice number, so we simply use the account name and the invoice's date as the pdf file name
     const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
