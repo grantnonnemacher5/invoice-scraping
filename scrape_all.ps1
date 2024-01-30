@@ -3,4 +3,13 @@
 & .\exec\do_virginia_natural_gas.ps1
 & .\exec\do_washington_gas.ps1
 & .\exec\do_city_of_ankeny.ps1
+& .\exec\do_mustang.ps1
+& .\exec\do_bahamas_power_and_light.ps1
+
+# & .\exec\do_dominion_east_ohio.ps1
+# & .\exec\do_centerpoint.ps1
+# Hard mode
 # & .\exec\do_midamerican.ps1
+# & .\exec\do_xcel.ps1
+# & .\exec\do_constellation.ps1
+# & .\exec\do_city_of_bloomington.ps1

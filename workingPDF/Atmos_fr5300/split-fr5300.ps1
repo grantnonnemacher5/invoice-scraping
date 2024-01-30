@@ -20,7 +20,7 @@ $files | % {
     $totalPages = Get-PdfPageCount -PdfPath $originalPdf
     $trimmedPdf = "trimmed_$originalPdf"
 
-    pdftk $originalPdf cat "5-$totalPages" output $trimmedPdf # We don't want the first 4 pages, they're summary data
+    pdftk $originalPdf cat "4-$totalPages" output $trimmedPdf # We don't want the first 4 pages, they're summary data
 
     $trimmedTotalPages = Get-PdfPageCount -PdfPath $trimmedPdf
 
@@ -38,7 +38,7 @@ $files | % {
             New-Item -Path $dateString -ItemType Directory
         }
 
-        $chunkFile = "atmos_fr5300_${dateString}_chunk_${startPage}_to_${endPage}.pdf"
+        $chunkFile = "AtmosEnergy_fr5300_${dateString}_chunk_${startPage}_to_${endPage}.pdf"
         pdftk $trimmedPdf cat "$startPage-$endPage" output $chunkFile
 
         if (($endPage - $startPage) -eq 2) {
