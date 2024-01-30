@@ -10,7 +10,7 @@
     "start:energymanagerconstellation": "node scrapers/EnergyManagerConstellation/EnergyManagerConstellation-scrape-ongoing.js --inspect",
     "start:washingtongas": "node scrapers/WashingtonGas/WashingtonGas-scrape-ongoing.js --inspect",
     "start:cityofankeny": "node scrapers/CityOfAnkeny/CityOfAnkeny-scrape-ongoing.js --inspect",
-    "start:dominioneastohio": "node scrapers/DominionEastOhio/DominionEastOhio-scrape-ongoing.js --inspect"
+    "start:dominioneastohio": "node scrapers/DominionEastOhio/DominionEastOhio-scrape-ongoing.js --inspect",
     "start:bahamaspowerandlight": "node scrapers/BahamasPowerAndLight/BahamasPowerAndLight-scrape-ongoing.js --inspect"
   },
   "repository": {
