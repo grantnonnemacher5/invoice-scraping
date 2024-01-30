@@ -12,7 +12,8 @@ services:
       - ./scrapers:/home/myuser/scrapers
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
-    command: [ "npm","run","start:dominioneastohio" ]
+    command: [ "npm","run","start:bahamaspowerandlight" ]
+#    command: [ "npm","run","start:dominioneastohio" ]
 #    command: [ "npm","run","start:cityofankeny" ]
 #    command: [ "npm","run","start:washingtongas" ]
 #    command: [ "npm","run","start:energymanagerconstellation" ]

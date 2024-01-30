@@ -6,6 +6,7 @@ const {
     waitUntilFilesExist
 } = require("../helpers/scraperHelpers");
 const usersAgents = require("../data/userAgents");
+const path = require("path");
 
 class BrowserHelper {
 
@@ -32,8 +33,12 @@ class BrowserHelper {
         this.__debug = launchOptions.__debug || console.log
         this.__enablePageDebugging = launchOptions.__enablePageDebugging;
         this.__requiresRecaptchaSolver = launchOptions.__requiresRecaptchaSolver;
+        this.__requiresStealth = launchOptions.__requiresStealth;
         this.__isRecaptchaSolverEnabled = false;
+        this.__isPuppeteerExtraEnabled = false;
+        this.__isStealthEnabled = false;
         this.__customUserAgent = launchOptions.__customUserAgent;
+        this.__useDefaultUserAgent = launchOptions.__useDefaultUserAgent;
         this.__downloadPath = launchOptions.__downloadPath;
         this.__proxyUsername = launchOptions.__proxyUsername;
         this.__proxyPassword = launchOptions.__proxyPassword;
@@ -49,6 +54,9 @@ class BrowserHelper {
             this.__debug("Launching the browser with launchOptions: ", JSON.stringify(_.omit(this.launchOptions, "__proxyPassword")));
             if (this.__requiresRecaptchaSolver) {
                 puppeteer = await this.enableRecaptchaSolver();
+            }
+            if (this.__requiresStealth) {
+                puppeteer = await this.enableStealth();
             }
             this.browser = await puppeteer.launch(this.launchOptions);
         }
@@ -137,9 +145,13 @@ class BrowserHelper {
         if (!page) {
             page = await this.getPage();
         }
-        const userAgent = this.__customUserAgent || this.getUserAgentForUsername(loginDetails.online_access_username);
-        this.__debug(loginDetails.online_access_username, "Logging in with user agent", userAgent);
-        await page.setUserAgent(userAgent);
+
+        // some websites check the integrity of the user agent set on the browser and the one generated via fingerprinting (window.navigator etc). So when we face such websites, we use the default user agent provided by puppeteer stealth plugin, which keeps them human like & consistent
+        if (!this.__useDefaultUserAgent) {
+            const userAgent = this.__customUserAgent || this.getUserAgentForUsername(loginDetails.online_access_username);
+            this.__debug(loginDetails.online_access_username, "Logging in with user agent", userAgent);
+            await page.setUserAgent(userAgent);
+        }
         await page.goto(loginDetails.loginUrl);
         await randomSleepDuration(this.__debug);
         await page.waitForSelector(loginDetails.usernameSelector, {
@@ -282,15 +294,20 @@ class BrowserHelper {
     }
 
     async enableRecaptchaSolver() {
-
-        const puppeteerExtra = require('puppeteer-extra');
+        if (this.__isRecaptchaSolverEnabled) {
+            return;
+        }
+        if (!this.__isPuppeteerExtraEnabled) {
+            puppeteer = require('puppeteer-extra');
+        }
+        this.__isPuppeteerExtraEnabled = true;
         if (!process.env.TWO_CAPTCHA_API_KEY) {
             this.__debug("Recaptcha Solver is required but TWO_CAPTCHA_API_KEY env variable is not set! Please configure it");
-            return puppeteerExtra;
+            return puppeteer;
         }
 
         const RecaptchaPlugin = require('puppeteer-extra-plugin-recaptcha');
-        puppeteerExtra.use(
+        puppeteer.use(
             RecaptchaPlugin({
                 provider: {
                     id: '2captcha',
@@ -302,7 +319,71 @@ class BrowserHelper {
         )
         this.__debug("Enabled recaptcha solver...");
         this.__isRecaptchaSolverEnabled = true;
-        return puppeteerExtra;
+        return puppeteer;
+    }
+
+    async enableStealth() {
+        if (this.__isStealthEnabled) {
+            return;
+        }
+        this.__isStealthEnabled = true;
+        if (!this.__isPuppeteerExtraEnabled) {
+            puppeteer = require('puppeteer-extra');
+        }
+        this.__isPuppeteerExtraEnabled = true;
+        const stealthPlugin = require('puppeteer-extra-plugin-stealth');
+        puppeteer.use(stealthPlugin());
+        this.__debug("Enabled stealth mode...");
+        return puppeteer;
+    }
+
+    async getElementByTextContent(text, selector = '*') {
+        const elements = await this.page.$$(selector);
+        for (let i = 0; i < elements.length; i++) {
+            const valueHandle = await elements[i].getProperty('innerText');
+            const elementText = await valueHandle.jsonValue();
+            if (elementText.includes(text)) {
+                return elements[i];
+            }
+        }
+        return null
+    }
+
+    async downloadHtmlBillAsPdf(invoiceElement, invoiceFinalFileName) {
+
+        // set the viewport to a big enough size so that the whole page will be rendered
+        await this.page.setViewport({width: 1920, height: 1080, deviceScaleFactor: 2});
+
+        // screenshot the bill element and get the content as base64 image
+        const invoiceImageBase64 = await invoiceElement.screenshot({encoding: "base64", type: "jpeg", quality: 100});
+        const invoiceImageBase64FullUrl = `data:image/jpeg;base64,${invoiceImageBase64}`;
+        if (this.__enablePageDebugging) {
+            // this base 64 string is viewable in chrome by just copy/pasting it to the address bar
+            this.__debug(`Invoice ${invoiceFinalFileName} image ${invoiceImageBase64FullUrl}`);
+        }
+
+        // lod the image into the browser
+        await this.page.goto(invoiceImageBase64FullUrl, {waitUntil: 'networkidle0'});
+
+        // get the dimensions of the image
+        const scrollDimension = await this.page.evaluate(() => {
+            return {
+                width: document.querySelector('img').width,
+                height: document.querySelector('img').height
+            }
+        })
+        // set the viewport to the same size as the image to get rid of the left & right background being added to the final pdf
+        await this.page.setViewport({
+            width: scrollDimension.width,
+            height: scrollDimension.height,
+            deviceScaleFactor: 2
+        })
+        // save the page as pdf with the same size as the image so we will have a single page pdf, without page breaks
+        await this.page.pdf({
+            path: path.join(this.__downloadPath, invoiceFinalFileName),
+            width: scrollDimension.width,
+            height: scrollDimension.height,
+        });
     }
 }
 
