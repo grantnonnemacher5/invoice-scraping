@@ -66,7 +66,7 @@ async function main() {
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         debug("Doing long sleep...");
-        await randomSleepDuration(debug, 500, 600);
+        await randomSleepDuration(debug, 50, 60);
     }
 
     await browserHelper.closeBrowser();
@@ -94,8 +94,7 @@ async function getAccounts() {
         .andWhere({utility_company_id: 471})
         .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username)).slice(12)
-    debug(uniqueAccounts);
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username) && a.online_access_username == "utilities@energyprint.com")
     return {uniqueAccounts, acctNums};
 }
 
