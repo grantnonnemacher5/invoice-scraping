@@ -3,6 +3,7 @@ const debug = require('debug')('ep-scraper:centerpointenergy');
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
+const fs = require("fs")
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
@@ -142,6 +143,7 @@ async function scrapeBillsFromPage(page, index, account) {
             const downloadedFileName = `CNP-${accountNumber.split('-')[0]}-Bill.pdf`;
             try {
                 await browserHelper.downloadAccountPDFBill(targetBillFileName, downloadedFileName, billPath);
+                await buildAccountFilesFromMasterAccount(targetBillFileName)
             } catch (e) {
                 debug("Scraping bill for account", accountNumber, "Bill", billNumber, "Date", billDate, "Download Failed");
                 debug(e);
@@ -155,6 +157,20 @@ async function scrapeBillsFromPage(page, index, account) {
         debug(e)
     }
 }
+
+async function buildAccountFilesFromMasterAccount(fileName) {
+    const downloadPath = await ensureFolderExists(company);
+    const acctNum = fileName.split("_")[1]
+    if (!acctNum) return
+    console.log("Searching for account:", acctNum)
+    const accounts = await db("utility_accounts as ua").where("locating_instructions", "LIKE", `%${acctNum}%`)
+    for (account of accounts) {
+        const newFileName = fileName.replace(acctNum, account.acct_num)
+        console.log("Saving...", newFileName)
+        fs.copyFileSync(`${downloadPath}/${fileName}`, `${downloadPath}/${newFileName}`)
+    }
+}
+
 
 function decodeBillInfoFromUrl(viewBillHref) {
     let billsInfoEncoded = viewBillHref.match(/\('(.*?)'\)/)[1]; // extract the bill info from the href attribute
