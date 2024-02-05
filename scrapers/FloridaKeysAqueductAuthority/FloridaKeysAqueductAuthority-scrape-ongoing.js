@@ -88,14 +88,16 @@ async function getAccounts() {
         .andWhere({utility_company_id: 1738})
         .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username)).slice(12)
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
     debug(uniqueAccounts);
     return {uniqueAccounts, acctNums};
 }
 
 async function scrapeGlobalAccount(page, account) {
+    const {online_access_username} = account
+    const activeAccountsList = await db("utility_accounts").where({utility_company_id: 1738, online_access_username}).whereIn("status", ["Active", "Onboarding"]).pluck("acct_num")
 
-    const activeAccountsList = await getActiveAccountsList(page, account);
+    // const activeAccountsList = await getActiveAccountsList(page, account);
 
     debug(`[${account.online_access_username}]: Active accounts list: count(${activeAccountsList.length})`, JSON.stringify(activeAccountsList));
 
@@ -130,7 +132,7 @@ async function scrapeAccount(page, account) {
 
     const invoiceDate = mostRecentBill.statementDate?.replace(/-/g, '');
     const mostRecentBillPdfLink = dashboardSelectors.accountStatementPdfUrl.replace('___STATEMENT_NUMBER___', mostRecentBill.umStatementDocNo).replace('___ACCOUNT_NUMBER___', account);
-    const accountNumber = account.replace(/-/g, '');
+    const accountNumber = account
     const invoiceNumber = mostRecentBill.umStatementDocNo;
 
     const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}_${invoiceNumber}.pdf`;
