@@ -18,7 +18,7 @@ async function main() {
                             .andWhere({utility_company_id: 44})
                             .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter( a => a.online_access_username && a.online_access_username == 'fr5300')
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter( a => a.online_access_username )
     console.log(uniqueAccounts)
     await deleteFileIfExists("pdfs/my.pdf")
     const browser = await puppeteer.launch({ 
