@@ -224,7 +224,7 @@ async function scrapeCompanyBills(page, company, account) {
             }
             const billPath = await invoice.$eval(dashboardSelectors.viewPdfSelector, element => element?.getAttribute('href'));
             debug('[', company.name, '] : Scraping bill [', invoiceJson.invoiceNumber, '] for account [', invoiceJson.accountNumber, '] Date', invoiceJson.date, 'Download started', billPath);
-            await browserHelper.downloadAccountPDFBill(targetBillFileName, targetBillFileName, billPath);
+            await browserHelper.downloadAccountPDFBill(billPath, targetBillFileName, targetBillFileName);
             debug('[', company.name, '] : Scraping bill [', invoiceJson.invoiceNumber, '] for account [', invoiceJson.accountNumber, '] Date', invoiceJson.date, 'Download finished', billPath);
             accountsWithAnAlreadyScrappedBill.push(invoiceJson.accountNumber);
             await randomSleepDuration(debug);

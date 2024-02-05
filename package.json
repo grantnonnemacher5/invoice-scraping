@@ -12,6 +12,7 @@
     "start:cityofankeny": "node scrapers/CityOfAnkeny/CityOfAnkeny-scrape-ongoing.js --inspect",
     "start:dominioneastohio": "node scrapers/DominionEastOhio/DominionEastOhio-scrape-ongoing.js --inspect",
     "start:bahamaspowerandlight": "node scrapers/BahamasPowerAndLight/BahamasPowerAndLight-scrape-ongoing.js --inspect",
+    "start:floridakeysaqueductauthority": "node scrapers/FloridaKeysAqueductAuthority/FloridaKeysAqueductAuthority-scrape-ongoing.js --inspect",
     "start:columbiagasohio": "node scrapers/ColumbiaGasOhio/ColumbiaGasOhio-scrape-ongoing.js --inspect"
   },
   "repository": {
