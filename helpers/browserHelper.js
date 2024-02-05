@@ -265,17 +265,10 @@ class BrowserHelper {
         await this.page.evaluate((selector) => document.querySelector(selector)?.click(), selector)
     }
 
-    async downloadAccountPDFBill(targetBillFileName, downloadedFileName, fullUrl, page) {
-        await (page || this.page).evaluate((targetBillFileName, fullUrl) => {
-            let link = document.querySelector("a#ep-pdf-getter");
-            if (!link) {
-                link = document.createElement("a");
-                link.setAttribute('id', 'ep-pdf-getter');
-            }
-            link.setAttribute("href", fullUrl);
-            link.setAttribute('download', targetBillFileName);
-            link.click();
-        }, targetBillFileName, fullUrl);
+    async downloadAccountPDFBill(fullUrl, downloadedFileName, targetBillFileName) {
+
+        // create an anchor and trigger a click on it
+        await this.createAnchorAndTriggerAClick(fullUrl, targetBillFileName);
 
         // wait for download to finish
         // sometimes the downloaded attribute is ignored (different content-disposition header having a different name etc..) so we must check whether one of the files exists
@@ -384,6 +377,21 @@ class BrowserHelper {
             width: scrollDimension.width,
             height: scrollDimension.height,
         });
+    }
+
+    async createAnchorAndTriggerAClick(fullUrl, targetBillFileName) {
+        await this.page.evaluate((targetBillFileName, fullUrl) => {
+            let link = document.querySelector("a#ep-pdf-getter");
+            if (!link) {
+                link = document.createElement("a");
+                link.setAttribute('id', 'ep-pdf-getter');
+            }
+            link.setAttribute("href", fullUrl);
+            if (targetBillFileName) {
+                link.setAttribute('download', targetBillFileName);
+            }
+            link.click();
+        }, targetBillFileName, fullUrl);
     }
 }
 

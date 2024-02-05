@@ -11,7 +11,8 @@
     "start:washingtongas": "node scrapers/WashingtonGas/WashingtonGas-scrape-ongoing.js --inspect",
     "start:cityofankeny": "node scrapers/CityOfAnkeny/CityOfAnkeny-scrape-ongoing.js --inspect",
     "start:dominioneastohio": "node scrapers/DominionEastOhio/DominionEastOhio-scrape-ongoing.js --inspect",
-    "start:bahamaspowerandlight": "node scrapers/BahamasPowerAndLight/BahamasPowerAndLight-scrape-ongoing.js --inspect"
+    "start:bahamaspowerandlight": "node scrapers/BahamasPowerAndLight/BahamasPowerAndLight-scrape-ongoing.js --inspect",
+    "start:floridakeysaqueductauthority": "node scrapers/FloridaKeysAqueductAuthority/FloridaKeysAqueductAuthority-scrape-ongoing.js --inspect"
   },
   "repository": {
     "type": "git",

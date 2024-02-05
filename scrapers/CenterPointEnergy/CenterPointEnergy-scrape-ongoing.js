@@ -141,7 +141,7 @@ async function scrapeBillsFromPage(page, index, account) {
             const targetBillFileName = `${company}_${accountNumber}_${billDate}_${billNumber}.pdf`
             const downloadedFileName = `CNP-${accountNumber.split('-')[0]}-Bill.pdf`;
             try {
-                await browserHelper.downloadAccountPDFBill(targetBillFileName, downloadedFileName, billPath);
+                await browserHelper.downloadAccountPDFBill(billPath, downloadedFileName, targetBillFileName);
             } catch (e) {
                 debug("Scraping bill for account", accountNumber, "Bill", billNumber, "Date", billDate, "Download Failed");
                 debug(e);
