@@ -159,6 +159,16 @@ class BrowserHelper {
             timeout: this.defaultNavigationTimeout
         });
 
+        // possibility to accept and close cookies popup
+        if (loginDetails.cookiesAcceptSelector) {
+            const cookiesAcceptElement = await page.$(loginDetails.cookiesAcceptSelector);
+            if (cookiesAcceptElement !== null && (await this.isElementIsVisible(cookiesAcceptElement))) {
+                await this.elementClickUsingEvaluate(loginDetails.cookiesAcceptSelector);
+                await randomSleepDuration(this.__debug);
+                this.__debug("cookies popup accepted & closed");
+            }
+        }
+
         // possibility to remove custom form input attributes
         if (loginDetails.removeCustomAttribute) {
             await page.evaluate((selector, customAttribute) => {
