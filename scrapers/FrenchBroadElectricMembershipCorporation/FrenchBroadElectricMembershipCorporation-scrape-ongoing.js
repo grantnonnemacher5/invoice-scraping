@@ -25,6 +25,7 @@ const apiDetails = {
     accountBillsUrl: 'https://ipn2.paymentus.com/mobile/ext-docs/___ACCOUNT_ID___',
     JSESSIONID_COOKIE: null,
 }
+const missingAccts = [{accountNumber: "69907001", accountId: 7503171}, {accountNumber: "69906005", accountId: 17153283}]
 
 async function main() {
     const {uniqueAccounts} = await getAccounts();
@@ -79,6 +80,7 @@ async function scrapeGlobalAccount() {
 
     await randomSleepDuration(debug, 10, 15);
     const accounts = await getActiveAccountsFromApi();
+    accounts.push(...missingAccts)
 
     for (let account of accounts) {
         await randomSleepDuration(debug, 10, 15);
