@@ -81,6 +81,19 @@ async function ensureFileIsSavedWithCorrectName(__downloadPath, targetBillFileNa
     }
 }
 
+async function getCookieFromResponse(response, cookieName) {
+    const setCookieHeader = response.headers['set-cookie'];
+    console.log('setCookieHeader', setCookieHeader);
+    const cookies = setCookieHeader.map(cookie => {
+        const parts = cookie.split(';').map(part => part.trim());
+        const cookiePart = parts.find(part => part.startsWith(`${cookieName}=`));
+        if (cookiePart) {
+            return cookiePart.substring(`${cookieName}=`.length);
+        }
+    }).filter(e => !!e);
+    return cookies[0];
+}
+
 module.exports = {
     sleep,
     randomSleepDuration,
@@ -89,5 +102,6 @@ module.exports = {
     waitUntilFilesExist,
     renameFile,
     deleteFileIfExists,
-    ensureFileIsSavedWithCorrectName
+    ensureFileIsSavedWithCorrectName,
+    getCookieFromResponse
 }

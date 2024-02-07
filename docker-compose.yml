@@ -12,7 +12,8 @@ services:
       - ./scrapers:/home/myuser/scrapers
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
-    command: [ "npm","run","start:floridakeysaqueductauthority" ]
+    command: [ "npm","run","start:frenchbroadelectricmembershipcorporation" ]
+#    command: [ "npm","run","start:floridakeysaqueductauthority" ]
 #    command: [ "npm","run","start:columbiagasohio" ]
 #    command: [ "npm","run","start:bahamaspowerandlight" ]
 #    command: [ "npm","run","start:dominioneastohio" ]
