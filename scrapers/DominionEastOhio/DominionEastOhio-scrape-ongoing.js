@@ -3,6 +3,7 @@ const debug = require('debug')('ep-scraper:dominioneastohio');
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
+const {removeRepeatedHalf} = require("../../helpers/stringHelpers")
 const {
     sleep,
     randomSleepDuration,
@@ -159,7 +160,7 @@ async function scrapeAccount(page, account) {
         return;
     }
     const invoiceDate = getInvoiceDateFromFileName(invoiceFileNameFromServer);
-    const accountNumber = account.name.replace(/[^\d]/g, "");
+    const accountNumber = removeRepeatedHalf(account.name.replace(/[^\d]/g, ""));
 
     // function removeRepeated(str) {
     //     for (let i = 1; i <= str.length / 2; i++) {
@@ -182,6 +183,8 @@ async function scrapeAccount(page, account) {
     await deleteFileIfExists(`${browserHelper.__downloadPath}\\${invoiceFileNameFromServer}`)
     debug(`[${account.name}]: ${targetBillFileName} Download finished.`);
 }
+
+
 
 function getInvoiceDateFromFileName(billFileName) {
     const dateString = billFileName.replace(/bill_|\.pdf/g, "");

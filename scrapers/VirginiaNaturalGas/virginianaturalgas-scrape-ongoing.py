@@ -68,14 +68,14 @@ def run(playwright, user, passw):
             page.goto(f'https://customerportal.southerncompany.com/Account/AccountList?page={pageno}')
             time.sleep(10)
             process_page()
-            time.sleep(10)
+            time.sleep(5)
 
     except Exception as e:
         print(f"An error occurred: {e}")
     finally:
         try:
             page.click('#login-status')
-            time.sleep(10)
+            time.sleep(5)
         except Exception as e:
             print(f"An error occurred during cleanup: {e}")
         finally:
