@@ -88,7 +88,7 @@ async function getAccounts() {
         .andWhere({utility_company_id: 38})
         .select("online_access_username", "online_access_password", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username)).slice(2)
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
     debug(uniqueAccounts);
     return {uniqueAccounts, acctNums};
 }
@@ -162,21 +162,11 @@ async function scrapeAccount(page, account) {
     const invoiceDate = getInvoiceDateFromFileName(invoiceFileNameFromServer);
     const accountNumber = removeRepeatedHalf(account.name.replace(/[^\d]/g, ""));
 
-    // function removeRepeated(str) {
-    //     for (let i = 1; i <= str.length / 2; i++) {
-    //       let pattern = str.substring(0, i);
-    //       let repeated = pattern.repeat(str.length / pattern.length);
-    //       if (str === repeated) {
-    //         return pattern;
-    //       }
-    //     }
-    //     return str;
-    //   }
-
     // there's no unique information about the Invoice number, so we simply use the account name and the invoice's date as the pdf file name
     const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
     debug(`[${account.name}]: INFO | billFileName, ${targetBillFileName} | invoiceFileNameFromServer ${invoiceFileNameFromServer}`);
     debug(`[${account.name}]: ${targetBillFileName} Download started`);
+    await deleteFileIfExists(`${browserHelper.__downloadPath}\\${invoiceFileNameFromServer}`)
 
     await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, invoiceFileNameFromServer]);
     await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
