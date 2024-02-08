@@ -89,6 +89,7 @@ async function getAccounts() {
         .whereIn("status", ["Active", "Onboarding"])
         .andWhere({utility_company_id: 1438})
         .select("online_access_username", "online_access_password", "acct_num")
+    
     const acctNums = accounts.map(a => a.acct_num)
     const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
     debug(uniqueAccounts);
@@ -96,11 +97,13 @@ async function getAccounts() {
 }
 
 async function scrapeGlobalAccount(page, account) {
-
+    const onIssueAccountNums = await db("utility_accounts as ua").join("utility_account_meters as uam", "uam.utility_account_id", "ua.id").where({utility_company_id: 1438}).whereIn("uam.billing_status", ["Delayed Invoice", "Account Update"]).groupBy("ua.id").pluck("acct_num")
+    console.log("onIssueAccountNums", onIssueAccountNums)
     // open the account view bill page
     await page.goto(dashboardSelectors.accountHistoryUrl, {waitUntil: 'networkidle0'});
     // fetch the list of accounts
-    const accountsList = await page.evaluate(() => window.uxUtilityAccountsData?.reverse() || []); // we need reverse() here to not skip the account which is already selected (& avoid any potential special treatment)
+    let accountsList = await page.evaluate(() => window.uxUtilityAccountsData?.reverse() || []); // we need reverse() here to not skip the account which is already selected (& avoid any potential special treatment)
+    accountsList = accountsList.filter(a => !onIssueAccountNums.includes(a.AccountNumber))
     if (!accountsList.length) {
         debug(`[${account.online_access_username}]: No accounts found. Exiting..`);
         return;
@@ -127,7 +130,7 @@ async function scrapeGlobalAccount(page, account) {
 }
 
 async function scrapeAccount(page, account) {
-
+    await deleteFileIfExists(path.join(browserHelper.__downloadPath, "UtilityBill.pdf"));
     await browserHelper.elementClickUsingEvaluate(dashboardSelectors.accountsSelectionDiv);
     await randomSleepDuration(debug);
 
@@ -145,7 +148,7 @@ async function scrapeAccount(page, account) {
         liElement.click(),
         page.waitForNavigation({waitUntil: 'networkidle0'})
     ]);
-    await randomSleepDuration(debug, 5, 10);
+    await randomSleepDuration(debug, 10, 15);
     debug(`[${account.AccountNumber}]: Clicked on the account number...`);
 
     await getMostRecentInvoiceFromInvoicesHistoryPage(page, account);
@@ -192,7 +195,7 @@ async function getMostRecentInvoiceFromInvoicesHistoryPage(page, account) {
     }
 
     debug(`[${account.AccountNumber}]: Bill id: ${billId}`);
-    const accountNumber = account.AccountNumber.replace(/-/g, '');
+    const accountNumber = account.AccountNumber;
 
     // create the file name (we could have used billID but it's not unique across accounts)
     const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDateFormatted}.pdf`;
@@ -211,6 +214,7 @@ async function getMostRecentInvoiceFromInvoicesHistoryPage(page, account) {
         // get the file name from the response headers
         const contentDispositionHeader = response.headers()['content-disposition'];
         if (contentDispositionHeader) {
+            debug(contentDispositionHeader)
             invoiceFileNameFromServer = contentDispositionHeader.split('filename=')[1]?.replace(/"/g, '');
         }
         if (!invoiceFileNameFromServer) {
