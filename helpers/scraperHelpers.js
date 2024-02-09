@@ -94,6 +94,20 @@ async function getCookieFromResponse(response, cookieName) {
     return cookies[0];
 }
 
+async function deleteFilesWithoutPrefix(directoryPath, prefix) {
+    try {
+        const files = await fsPromise.readdir(directoryPath);
+        for (const file of files) {
+            if (!file.startsWith(prefix)) {
+                await fsPromise.unlink(path.join(directoryPath, file));
+                console.log(`${file} was deleted successfully`);
+            }
+        }
+    } catch (err) {
+        console.error('Error occurred:', err);
+    }
+}
+
 module.exports = {
     sleep,
     randomSleepDuration,
@@ -103,5 +117,6 @@ module.exports = {
     renameFile,
     deleteFileIfExists,
     ensureFileIsSavedWithCorrectName,
-    getCookieFromResponse
+    getCookieFromResponse,
+    deleteFilesWithoutPrefix
 }

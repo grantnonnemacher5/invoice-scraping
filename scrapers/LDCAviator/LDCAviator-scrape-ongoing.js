@@ -5,7 +5,7 @@ const fs = require('fs').promises;
 const {formatDateToYYYYMMDD} = require("../../helpers/dateHelpers")
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
-const {sleep} = require("../../helpers/scraperHelpers")
+const {sleep, deleteFilesWithoutPrefix} = require("../../helpers/scraperHelpers")
 
 const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
 const puppeteer = require('puppeteer');
@@ -34,6 +34,7 @@ async function main() {
     
     
     for (let i in uniqueAccounts) {
+      await deleteFilesWithoutPrefix(browserHelper.__downloadPath, "Columbia")
       await page.goto('https://www.ldcaviator.com/GTSBillViewer/Default.aspx')
       await page.waitForSelector("#MainContent_mInvoiceGroupTextBox")
         let account = uniqueAccounts[i]

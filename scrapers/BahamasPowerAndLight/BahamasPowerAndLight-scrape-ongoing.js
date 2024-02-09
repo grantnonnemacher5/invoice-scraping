@@ -6,7 +6,8 @@ const browserHelperClass = require("../../helpers/browserHelper");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
-    ensureFolderExists
+    ensureFolderExists,
+    deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
@@ -185,7 +186,7 @@ async function getFormattedBillDateFromPage() {
 }
 
 async function scrapeAccount(page, account) {
-
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     await randomSleepDuration(debug);
 
     // open account details page

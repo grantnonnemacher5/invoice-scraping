@@ -8,7 +8,8 @@ const {
     getCompanyNameFromFile,
     ensureFolderExists,
     waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName
+    ensureFileIsSavedWithCorrectName,
+    deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
@@ -124,6 +125,7 @@ async function goToLoadCustomerBillsPage() {
 }
 
 async function scrapeGlobalAccount(page, account) {
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     await randomSleepDuration(debug);
     // get the most recent invoice row
     const mostRecentInvoiceRow = await page.$(dashboardSelectors.firstInvoiceSelector);

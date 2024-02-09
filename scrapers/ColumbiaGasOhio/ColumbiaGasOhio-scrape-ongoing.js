@@ -3,6 +3,7 @@ const debug = require('debug')('ep-scraper:columbiagasohio');
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
+const {deleteFilesWithoutPrefix} = require("../../helpers/scraperHelpers")
 const path = require('path');
 const {
     randomSleepDuration,
@@ -121,7 +122,7 @@ async function scrapeGlobalAccount(page, account) {
 }
 
 async function scrapeAccount(page, account) {
-
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     debug(`[${account.name}]: Opening account page...`);
     await page.goto(dashboardSelectors.accountUrlPattern.replace('____ACCOUNT_NUMBER____', account.name), {waitUntil: 'networkidle0'});
     await randomSleepDuration(debug);

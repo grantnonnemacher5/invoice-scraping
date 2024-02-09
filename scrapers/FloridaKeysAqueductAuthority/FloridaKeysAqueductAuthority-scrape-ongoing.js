@@ -4,6 +4,7 @@ const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const path = require('path');
+const { deleteFilesWithoutPrefix } = require("../../helpers/scraperHelpers")
 
 const {
     randomSleepDuration,
@@ -112,7 +113,7 @@ async function scrapeGlobalAccount(page, account) {
 async function scrapeAccount(page, account) {
 
     let invoiceFileNameFromServer, mostRecentBill;
-
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     // fetch account statements from an API call and get the most recent one
     try {
         await randomSleepDuration(debug);

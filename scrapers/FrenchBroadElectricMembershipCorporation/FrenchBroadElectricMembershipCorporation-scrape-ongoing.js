@@ -5,6 +5,7 @@ const {arrayUniq} = require("../../helpers/arrayHelpers")
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
+
 const {
     randomSleepDuration,
     getCompanyNameFromFile,

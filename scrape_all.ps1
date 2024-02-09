@@ -7,8 +7,10 @@
 & .\exec\do_bahamas_power_and_light.ps1
 & .\exec\do_florida_keys_aqueduct_authority.ps1
 & .\exec\do_french_broad_electric.ps1
+& .\exec\do_city_of_logan.ps1
 & .\exec\do_dominion_east_ohio.ps1
 
+# & .\exec\do_columbia.ps1
 # & .\exec\do_centerpoint.ps1
 # Hard mode
 # & .\exec\do_midamerican.ps1

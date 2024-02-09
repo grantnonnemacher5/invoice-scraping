@@ -4,6 +4,8 @@ const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const {removeRepeatedHalf} = require("../../helpers/stringHelpers")
+const {deleteFilesWithoutPrefix} =  require("../../helpers/scraperHelpers")
+const fs = require("fs")
 const {
     sleep,
     randomSleepDuration,
@@ -131,7 +133,7 @@ async function getAccountsListFromSelectDiv(page) {
 }
 
 async function scrapeAccount(page, account) {
-
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     let invoiceFileNameFromServer = null;
     const viewBillButton = await page.$(dashboardSelectors.viewBillSelector);
     if (!viewBillButton) {
@@ -154,6 +156,7 @@ async function scrapeAccount(page, account) {
     const contentDispositionHeader = response.headers()['content-disposition'];
     if (contentDispositionHeader) {
         invoiceFileNameFromServer = contentDispositionHeader.split('filename=')[1]?.replace(/"/g, '');
+        await deleteFileIfExists(`${browserHelper.__downloadPath}\\${invoiceFileNameFromServer}`)
     }
     if (!invoiceFileNameFromServer) {
         debug(`[${account.name}]: could not parse the invoice's file name!`);
