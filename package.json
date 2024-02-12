@@ -15,7 +15,8 @@
     "start:floridakeysaqueductauthority": "node scrapers/FloridaKeysAqueductAuthority/FloridaKeysAqueductAuthority-scrape-ongoing.js --inspect",
     "start:columbiagasohio": "node scrapers/ColumbiaGasOhio/ColumbiaGasOhio-scrape-ongoing.js --inspect",
     "start:cityoflogan": "node scrapers/CityOfLogan/CityOfLogan-scrape-ongoing.js --inspect",
-    "start:frenchbroadelectricmembershipcorporation": "node scrapers/FrenchBroadElectricMembershipCorporation/FrenchBroadElectricMembershipCorporation-scrape-ongoing.js --inspect"
+    "start:frenchbroadelectricmembershipcorporation": "node scrapers/FrenchBroadElectricMembershipCorporation/FrenchBroadElectricMembershipCorporation-scrape-ongoing.js --inspect",
+    "start:minnesotaenergyresources": "node scrapers/MinnesotaEnergyResources/MinnesotaEnergyResources-scrape-ongoing.js --inspect"
   },
   "repository": {
     "type": "git",
