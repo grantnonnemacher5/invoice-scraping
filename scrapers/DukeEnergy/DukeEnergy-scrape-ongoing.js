@@ -28,7 +28,7 @@ let loginDetails = {
     usernameSelector: "input[name*='usernameInput']",
     passwordSelector: "input[name*='passwordInput']",
     loginButtonSelector: '.container-sm button[type="submit"]',
-    loginSuccessSelector: '.UserNameMain1',
+    loginSuccessSelector: '.UserNameMain1,.UserNameMain',
     badCredentialsSelector: ".text-red span",
     invalidFormDataEntered: ".form-field-error.text-red",
     online_access_username: '$$____________$$',
