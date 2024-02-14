@@ -11,7 +11,8 @@ const {
     ensureFolderExists,
     waitUntilFilesExist,
     ensureFileIsSavedWithCorrectName,
-    deleteFileIfExists
+    deleteFileIfExists,
+    deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
@@ -186,6 +187,7 @@ async function scrapeAccountsFromPage(page)  {
 
 async function scrapeAccount(page, accountNumber) {
     let invoiceFileNameFromServer;
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
     debug(`[${loginDetails.online_access_username}][page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: Scraping account: ${accountNumber}...`);
 

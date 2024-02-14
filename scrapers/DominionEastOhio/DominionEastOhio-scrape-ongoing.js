@@ -4,7 +4,6 @@ const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const {removeRepeatedHalf} = require("../../helpers/stringHelpers")
-const {deleteFilesWithoutPrefix} =  require("../../helpers/scraperHelpers")
 const fs = require("fs")
 const {
     sleep,
@@ -13,7 +12,8 @@ const {
     ensureFolderExists,
     waitUntilFilesExist,
     ensureFileIsSavedWithCorrectName, 
-    deleteFileIfExists
+    deleteFileIfExists,
+    deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
