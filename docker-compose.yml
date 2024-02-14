@@ -12,8 +12,8 @@ services:
       - ./scrapers:/home/myuser/scrapers
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
-
-    command: [ "npm","run","start:minnesotaenergyresources" ]
+    command: [ "npm","run","start:dukeenergy" ]
+#    command: [ "npm","run","start:minnesotaenergyresources" ]
 #    command: [ "npm","run","start:cityoflogan" ]
 #    command: [ "npm","run","start:frenchbroadelectricmembershipcorporation" ]
 #    command: [ "npm","run","start:floridakeysaqueductauthority" ]
