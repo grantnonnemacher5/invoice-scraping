@@ -1,6 +1,8 @@
 const fs = require('fs');
 const fsPromise = fs.promises;
 const path = require('path');
+const db = require("../data/dw-config")
+const debug = require('debug')('ep-scraper:scraperHelpers');
 const {arrayUniq} = require("./arrayHelpers");
 
 function sleep(ms) {
@@ -108,6 +110,23 @@ async function deleteFilesWithoutPrefix(directoryPath, prefix) {
     }
 }
 
+async function getAccounts(utility_company_id, options={}) {
+    const accounts = await db("utility_account_meters as uam")
+        .join("utility_accounts as ua", "uam.utility_account_id", "ua.id")
+        .where("delivery_method", "LIKE", "%online%")
+        .whereIn("ua.status", ["Active", "Onboarding"])
+        .andWhere({utility_company_id: 164})
+        .andWhere("uam.billing_status", "!=", "Login Issue")
+        .andWhere("uam.billing_status", "!=", "Account Update")
+        .select("online_access_username", "online_access_password", "acct_num")
+    const acctNums = accounts.map(a => a.acct_num)
+    let uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username)
+    if (options.EXCLUDED_USERNAMES) uniqueAccounts = uniqueAccounts.filter( a => !options.EXCLUDED_USERNAMES.includes(a.online_access_username))
+    console.log(uniqueAccounts)
+    debug(uniqueAccounts);
+    return {uniqueAccounts, acctNums};
+}
+
 module.exports = {
     sleep,
     randomSleepDuration,
@@ -118,5 +137,6 @@ module.exports = {
     deleteFileIfExists,
     ensureFileIsSavedWithCorrectName,
     getCookieFromResponse,
-    deleteFilesWithoutPrefix
+    deleteFilesWithoutPrefix,
+    getAccounts
 }

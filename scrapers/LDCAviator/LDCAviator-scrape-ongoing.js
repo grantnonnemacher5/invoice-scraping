@@ -5,7 +5,7 @@ const fs = require('fs').promises;
 const {formatDateToYYYYMMDD} = require("../../helpers/dateHelpers")
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
-const {sleep, deleteFilesWithoutPrefix} = require("../../helpers/scraperHelpers")
+const {sleep, deleteFilesWithoutPrefix } = require("../../helpers/scraperHelpers")
 
 const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
 const puppeteer = require('puppeteer');
