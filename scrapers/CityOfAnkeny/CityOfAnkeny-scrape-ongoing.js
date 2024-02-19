@@ -3,6 +3,7 @@ const debug = require('debug')('ep-scraper:cityofankeny');
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
@@ -22,6 +23,7 @@ const customPuppeteerLaunchOptions = {
     __requiresRecaptchaSolver: true,
     defaultNavigationTimeout: 60 * 1000,
     defaultTimeout: 60 * 1000,
+    scraperId: 10
 }
 
 let loginDetails = {
@@ -57,7 +59,10 @@ async function main() {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
-
+        const baseError = {
+            utility_company_scraper_id: 10,
+            online_access_username: loginDetails.online_access_username,
+        }
         try {
             await goToLoadCustomerBillsPage();
             await randomSleepDuration(debug);
@@ -65,6 +70,7 @@ async function main() {
             await browserHelper.logIn(loginDetails);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
+            await savePuppeteerError(baseError, err)
             if (err.message.includes("complete the checkbox challenge")) {
                 debug("Recaptcha error, skipping account: (", loginDetails.online_access_username, "). Please enable recaptcha solver!");
             } else {
@@ -125,6 +131,7 @@ async function goToLoadCustomerBillsPage() {
 }
 
 async function scrapeGlobalAccount(page, account) {
+
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     await randomSleepDuration(debug);
     // get the most recent invoice row

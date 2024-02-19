@@ -7,6 +7,7 @@ const {sleep} = require("../../helpers/scraperHelpers")
 
 const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
 const puppeteer = require('puppeteer');
+const { saveLoginError, savePuppeteerError } = require("../../helpers/errorHelpers");
 
 const SUMMARY_ACCOUNTS = ["fr5300"]
 
@@ -21,96 +22,114 @@ async function main() {
     const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter( a => a.online_access_username )
     console.log(uniqueAccounts)
     await deleteFileIfExists("pdfs/my.pdf")
-    const browser = await puppeteer.launch({ 
-        headless: false,
-        defaultViewport: null,
-        userDataDir: `${process.cwd()}\\chrome-data-dir`,
-        args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
-     });
-    const page = await browser.newPage();
-
-
-    await page.goto('https://www.atmosenergy.com/accountcenter/logon/login.html')
-    await page.waitForSelector("#username")
+    
 
 
     for (let i in uniqueAccounts) {
         let account = uniqueAccounts[i]
-        let {online_access_username, online_access_password, acct_num} = account
-        console.log("Starting to scrape login: ", online_access_username)
+        try {
 
-
-
-
-        await page.type('#username', online_access_username); 
-        await page.type('#password', online_access_password); 
-        const navigationPromise = page.waitForNavigation({timeout: 300000});
-
-        console.log("logging in...")
-        await page.click('#authenticate_button_Login'),
-        await navigationPromise;
-
-        console.log("looking for accountLinks...")
-        const accountLinks = await page.$$eval("a.btnCommon.btnCompact", anchors => {
-            return [...new Set(anchors.map(anchor => anchor.href).filter(href => /singleAccount/.test(href)))];
-        });
-
-        console.log(accountLinks)
-
-        if (!accountLinks.length) {
-            accountLinks.push(page.url())
-        }
-
-        for (let i = 0 ; i < accountLinks.length ; i++) {
-            const billLinkTitle = 'View All Bills'; 
+        
             
-            accountLink = accountLinks[i]
-            const params = new URLSearchParams(new URL(accountLink).search);
-            const acctNum = params.get('accountNumber');
+            let {online_access_username, online_access_password, acct_num} = account
+            const baseError = {
+                utility_company_scraper_id: 44,
+                online_access_username,
+            }
+            console.log("Starting to scrape login: ", online_access_username)
 
-            let accountNavigationPromise = page.waitForNavigation({timeout: 300000});
-            await page.goto(accountLink)
-            await accountNavigationPromise;
-            let billNavigationPromise = page.waitForNavigation({timeout: 300000})
-            await page.click(`a[title="${billLinkTitle}"]`)
-            await billNavigationPromise;
-            
-            const pdfLinks = await page.$$(".viewPdf a");
-            
-            if (acctNums.includes(acctNum) || !acctNum) {
-                if (pdfLinks[0]) {
-                    const dueDate = await page.evaluate(() => {
-                        const aTag = document.querySelector('.viewPdf a');
-                        if (aTag) {
-                            const firstTd = aTag.closest('tr').children[0];
-                            return firstTd.textContent;
-                        }
-                    });
+            const browser = await puppeteer.launch({ 
+                headless: false,
+                defaultViewport: null,
+                userDataDir: `${process.cwd()}\\chrome-data-dir`,
+                args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
+            });
+            const page = await browser.newPage();
+        
+        
+            await page.goto('https://www.atmosenergy.com/accountcenter/logon/login.html')
+            await page.waitForSelector("#username")
 
-                    await sleep(2000)
-                    await pdfLinks[0].click()
-                    await sleep(5000)
-                    await waitUntilFilesExist("pdfs/", ["my.pdf"])
-                    const newFileName = `pdfs/AtmosEnergy/AtmosEnergy-${SUMMARY_ACCOUNTS.includes(online_access_username) ? online_access_username : (acctNum || acct_num || online_access_username)}-${formatDateToYYYYMMDD(dueDate)}.pdf`
-                    try {
-                        await fs.rename("pdfs/my.pdf", newFileName)
-                    } catch(e) {
-                        console.log("file not found for ", acctNum)
-                    }
-                }
+
+            await page.type('#username', online_access_username); 
+            await page.type('#password', online_access_password); 
+            const navigationPromise = page.waitForNavigation({timeout: 300000});
+
+            console.log("logging in...")
+            await page.click('#authenticate_button_Login')
+            await navigationPromise;
+            let accountLinks;
+            try {
+                await navigationPromise;
+                
+                console.log("looking for accountLinks...")
+                accountLinks = await page.$$eval("a.btnCommon.btnCompact", anchors => {
+                    return [...new Set(anchors.map(anchor => anchor.href).filter(href => /singleAccount/.test(href)))];
+                });
+            } catch(e) {
+                await saveLoginError(baseError, e)
             }
 
-            await sleep(4000)
+            console.log(accountLinks)
+
+            if (!accountLinks.length) {
+                accountLinks.push(page.url())
+            }
+
+            for (let i = 0 ; i < accountLinks.length ; i++) {
+                const billLinkTitle = 'View All Bills'; 
+                
+                accountLink = accountLinks[i]
+                const params = new URLSearchParams(new URL(accountLink).search);
+                const acctNum = params.get('accountNumber');
+
+                let accountNavigationPromise = page.waitForNavigation({timeout: 300000});
+                await page.goto(accountLink)
+                await accountNavigationPromise;
+                let billNavigationPromise = page.waitForNavigation({timeout: 300000})
+                await page.click(`a[title="${billLinkTitle}"]`)
+                await billNavigationPromise;
+                
+                const pdfLinks = await page.$$(".viewPdf a");
+                
+                if (acctNums.includes(acctNum) || !acctNum) {
+                    if (pdfLinks[0]) {
+                        const dueDate = await page.evaluate(() => {
+                            const aTag = document.querySelector('.viewPdf a');
+                            if (aTag) {
+                                const firstTd = aTag.closest('tr').children[0];
+                                return firstTd.textContent;
+                            }
+                        });
+
+                        await sleep(2000)
+                        await pdfLinks[0].click()
+                        await sleep(5000)
+                        await waitUntilFilesExist("pdfs/", ["my.pdf"])
+                        const newFileName = `pdfs/AtmosEnergy/AtmosEnergy-${SUMMARY_ACCOUNTS.includes(online_access_username) ? online_access_username : (acctNum || acct_num || online_access_username)}-${formatDateToYYYYMMDD(dueDate)}.pdf`
+                        try {
+                            await fs.rename("pdfs/my.pdf", newFileName)
+                        } catch(e) {
+                            console.log("file not found for ", acctNum)
+                        }
+                    }
+                }
+
+                await sleep(4000)
+            }
+            const logoutPromise = page.waitForNavigation({timeout: 300000});
+            page.click(".logoutBtn a")
+            console.log("logging out...")
+            await logoutPromise;
+            await sleep(5000)
+        } catch(e) {
+            console.log("Error scraping account,", account)
+            await savePuppeteerError(baseError, e)
         }
-        const logoutPromise = page.waitForNavigation({timeout: 300000});
-        page.click(".logoutBtn a")
-        console.log("logging out...")
-        await logoutPromise;
-        await sleep(5000)
+        console.log("closing browser... ")
+        await browser.close();
     }
 
-    console.log("closing browser... ")
-    await browser.close();
     process.exit()
 }
 

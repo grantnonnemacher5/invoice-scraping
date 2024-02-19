@@ -5,6 +5,7 @@ const {
     ensureFileIsSavedWithCorrectName,
     waitUntilFilesExist
 } = require("../helpers/scraperHelpers");
+const {saveLoginError} = require("../helpers/errorHelpers")
 const usersAgents = require("../data/userAgents");
 const path = require("path");
 
@@ -42,6 +43,7 @@ class BrowserHelper {
         this.__downloadPath = launchOptions.__downloadPath;
         this.__proxyUsername = launchOptions.__proxyUsername;
         this.__proxyPassword = launchOptions.__proxyPassword;
+        this.baseError = {utility_company_scraper_id: launchOptions.scraperId}
         this.defaultNavigationTimeout = launchOptions.defaultNavigationTimeout || process.env.DEFAULT_NAVIGATION_TIMEOUT_IN_SECONDS * 1000; // 60 seconds,
         this.defaultTimeout = launchOptions.defaultTimeout || process.env.DEFAULT_TIMEOUT_IN_SECONDS * 1000; // 60 seconds,
         this.__postSubmitWaitOptions = launchOptions.__postSubmitWaitOptions || {waitUntil: 'networkidle0'};
@@ -250,6 +252,8 @@ class BrowserHelper {
         }
         if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
             const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
+
+            await saveLoginError( {...this.baseError, online_access_username: loginDetails.online_access_username}, {message: errorMessage})
             throw new Error("Bad credentials | " + errorMessage);
         }
 

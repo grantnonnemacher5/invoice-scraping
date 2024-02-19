@@ -17,7 +17,8 @@
     "start:cityoflogan": "node scrapers/CityOfLogan/CityOfLogan-scrape-ongoing.js --inspect",
     "start:frenchbroadelectricmembershipcorporation": "node scrapers/FrenchBroadElectricMembershipCorporation/FrenchBroadElectricMembershipCorporation-scrape-ongoing.js --inspect",
     "start:minnesotaenergyresources": "node scrapers/MinnesotaEnergyResources/MinnesotaEnergyResources-scrape-ongoing.js --inspect",
-    "start:directenergy": "node scrapers/DirectEnergy/DirectEnergy-scrape-ongoing.js --inspect"
+    "start:directenergy": "node scrapers/DirectEnergy/DirectEnergy-scrape-ongoing.js --inspect",
+    "start:dukeenergy": "node scrapers/DukeEnergy/DukeEnergy-scrape-ongoing.js --inspect"
   },
   "repository": {
     "type": "git",

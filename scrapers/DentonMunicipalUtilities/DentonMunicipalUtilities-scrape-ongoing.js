@@ -104,7 +104,6 @@ async function main() {
               
               const viewInvoiceLink = await row.$('a[aria-label*="View invoice"]');
               if (viewInvoiceLink) {
-                console.log(viewInvoiceLink)
                 await sleep(2000) 
                 await page.evaluate(el => el.click(), viewInvoiceLink);
                 await sleep(4000)

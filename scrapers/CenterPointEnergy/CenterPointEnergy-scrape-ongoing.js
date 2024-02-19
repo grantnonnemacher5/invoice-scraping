@@ -9,6 +9,7 @@ const {
     getCompanyNameFromFile,
     ensureFolderExists
 } = require("../../helpers/scraperHelpers");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
 const company = getCompanyNameFromFile(__filename);
 
@@ -21,6 +22,7 @@ const customPuppeteerLaunchOptions = {
     __scrapeHiddenBills: false,
     __downloadPath: null,
     __enablePageDebugging: false, // useful to debug the page screenshot and html
+    scraperId: 15
 }
 
 let loginDetails = {
@@ -55,12 +57,16 @@ async function main() {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${company} | ${loginDetails.online_access_username} ======================================================`);
+        const baseError = {
+            utility_company_scraper_id: 15,
+            online_access_username: loginDetails.online_access_username,
+        }
         try {
             await browserHelper.logIn(loginDetails);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
             debug("Error scrapping account: ", err)
-            // no need to log out since we are running each user in new separate context
+            await savePuppeteerError(baseError, err)
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${company} | ${loginDetails.online_access_username} ======================================================`);

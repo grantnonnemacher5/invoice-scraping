@@ -13,6 +13,7 @@ const {
     deleteFileIfExists,
     getAccounts
 } = require("../../helpers/scraperHelpers");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -21,6 +22,7 @@ const customPuppeteerLaunchOptions = {
     defaultNavigationTimeout: 90 * 1000,
     __clickUsingEvaluate: true,
     defaultTimeout: 90 * 1000,
+    scraperId: 12
 }
 
 let loginDetails = {
@@ -54,12 +56,17 @@ async function main() {
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
+        const baseError = {
+            utility_company_scraper_id: 12,
+            online_access_username: loginDetails.online_access_username,
+        }
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
 
         try {
             await browserHelper.logIn(loginDetails);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
+            await savePuppeteerError(baseError, err)
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
         }
         await browserHelper.closeCurrentContext();

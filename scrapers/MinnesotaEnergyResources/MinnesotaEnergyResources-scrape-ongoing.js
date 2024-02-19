@@ -12,8 +12,10 @@ const {
     waitUntilFilesExist,
     ensureFileIsSavedWithCorrectName,
     deleteFileIfExists,
-    getAccounts
+    getAccounts,
+    deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -57,10 +59,14 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(0, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts} = await getAccounts(9, {EXCLUDED_USERNAMES});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
+        const baseError = {
+            utility_company_scraper_id: 51,
+            online_access_username: loginDetails.online_access_username,
+        }
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
 
         try {
@@ -68,6 +74,7 @@ async function main() {
             await scrapeGlobalAccount(browserHelper.page, loginDetails);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
+            await savePuppeteerError(baseError, err)
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -161,6 +168,7 @@ async function scrapeAccountsFromPage(page)  {
 
 async function scrapeAccount(page, accountNumber) {
     let invoiceFileNameFromServer;
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
     debug(`[${loginDetails.online_access_username}][page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: Scraping account: ${accountNumber}...`);
 

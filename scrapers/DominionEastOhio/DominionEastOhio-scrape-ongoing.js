@@ -4,7 +4,6 @@ const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const {removeRepeatedHalf} = require("../../helpers/stringHelpers")
-const {deleteFilesWithoutPrefix} =  require("../../helpers/scraperHelpers")
 const fs = require("fs")
 const {
     sleep,
@@ -13,8 +12,10 @@ const {
     ensureFolderExists,
     waitUntilFilesExist,
     ensureFileIsSavedWithCorrectName, 
-    deleteFileIfExists
+    deleteFileIfExists,
+    deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -23,6 +24,7 @@ const customPuppeteerLaunchOptions = {
     __clickUsingEvaluate: true,
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
+    scraperId: 13
 }
 
 let loginDetails = {
@@ -41,6 +43,19 @@ const dashboardSelectors = {
     viewBillSelector: 'a[href*="/Ebill/ViewBill?"]'
 }
 
+async function confirmEmailIfNeeded(page) {
+
+    const confirmEmailButton = await page.$("button.btn-success[value='confirm']")
+    if (confirmEmailButton) {
+        debug("Clicking confirm email button")
+        const navigationPromise = page.waitForNavigation()
+        await confirmEmailButton.click()
+        await navigationPromise;
+        await randomSleepDuration(debug, 2,5)
+    }
+}
+    
+
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 const EXCLUDED_USERNAMES = ['********']
 
@@ -53,11 +68,16 @@ async function main() {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
-
+        const baseError = {
+            utility_company_scraper_id: 13,
+            online_access_username: loginDetails.online_access_username,
+        }
         try {
             await browserHelper.logIn(loginDetails);
+            await confirmEmailIfNeeded(browserHelper.page)
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
+            await savePuppeteerError(baseError, err)
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
         }
         await browserHelper.closeCurrentContext();

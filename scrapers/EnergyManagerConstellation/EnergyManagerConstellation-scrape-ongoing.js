@@ -3,6 +3,7 @@ const debug = require('debug')('ep-scraper:emc');
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
@@ -23,6 +24,7 @@ const customPuppeteerLaunchOptions = {
     __dontScrapeGasCompanies: false,
     defaultNavigationTimeout: 180 * 1000, // this website take long to load, at least when I use NordVPN
     defaultTimeout: 180 * 1000,
+    scraperId: 6
 }
 
 let loginDetails = {
@@ -65,11 +67,16 @@ async function main() {
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
+        const baseError = {
+            utility_company_scraper_id: 6,
+            online_access_username: loginDetails.online_access_password
+        }
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         try {
             await browserHelper.logIn(loginDetails);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
+            await savePuppeteerError(baseError, err)
             debug("Error scrapping account: ", loginDetails.online_access_username, err)
         }
         await browserHelper.closeCurrentContext();
