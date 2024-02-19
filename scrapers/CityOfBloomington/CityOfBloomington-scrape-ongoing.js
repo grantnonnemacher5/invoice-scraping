@@ -2,7 +2,8 @@ require("dotenv").config()
 const fs = require('fs').promises;
 
 const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
+const {arrayUniq} = require("../../helpers/arrayHelpers");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {sleep} = require("../../helpers/scraperHelpers")
 const { DateTime } = require('luxon');
 
@@ -13,7 +14,10 @@ function convertDateToYYYYMMDD(dateString) {
 const puppeteer = require('puppeteer');
 
 async function main() {
+  try {
+    let baseError = {utility_company_scraper_id: 8 }
 
+ 
     const browser = await puppeteer.launch({ 
         protocolTimeout: 300000,
         headless: false,
@@ -36,16 +40,16 @@ async function main() {
     console.log(uniqueAccounts)
 
      const startUrl = "https://customerweb.bloomingtonmn.gov/"
-
-    for (let i in uniqueAccounts) {
-        let account = uniqueAccounts[i]
-        let {online_access_username, online_access_password} = account
-        console.log("Starting to scrape login: ", online_access_username)
-
-
-        await Promise.all([
-          page.goto(startUrl),
-          page.waitForNavigation({waitUntil: "networkidle2"})
+     for (let i in uniqueAccounts) {
+       let account = uniqueAccounts[i]
+       let {online_access_username, online_access_password} = account
+       baseError.online_access_username = online_access_username
+       console.log("Starting to scrape login: ", online_access_username)
+       
+       
+       await Promise.all([
+         page.goto(startUrl),
+         page.waitForNavigation({waitUntil: "networkidle2"})
         ])
         const logoutLink = await page.$('a[href="/Customer/App/LogOut"]');
 
@@ -129,6 +133,10 @@ async function main() {
       
     console.log("closing browser... ")
     await browser.close();
+  } catch(e) {
+    console.log(e)
+    await savePuppeteerError(baseError, e)
+  }
     process.exit()
 }
 

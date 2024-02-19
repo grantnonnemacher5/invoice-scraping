@@ -72,6 +72,7 @@ def run(playwright, user, passw):
 
     except Exception as e:
         print(f"An error occurred: {e}")
+        # todo: record error
     finally:
         try:
             page.click('#login-status')

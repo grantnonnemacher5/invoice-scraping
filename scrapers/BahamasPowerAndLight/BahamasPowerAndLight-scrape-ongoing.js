@@ -9,6 +9,7 @@ const {
     ensureFolderExists,
     deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
+const {savePuppeteerError}  = require("../../helpers/errorHelpers")
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -19,6 +20,7 @@ const customPuppeteerLaunchOptions = {
     __useDefaultUserAgent: true,
     defaultNavigationTimeout: 60 * 1000,
     defaultTimeout: 60 * 1000,
+    scraperId: 16
 }
 
 let loginDetails = {
@@ -46,6 +48,7 @@ const dashboardSelectors = {
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
+
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
@@ -54,6 +57,10 @@ async function main() {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
+        const baseError = {
+            utility_company_scraper_id: 16,
+            online_access_username: loginDetails.online_access_username,
+        }
 
         try {
             await openLoginPage();
@@ -61,6 +68,7 @@ async function main() {
             await scrapeGlobalAccount(account);
         } catch (err) {
             debug(err)
+            await savePuppeteerError(baseError, err)
             if (await browserHelper.page.$('.cf-error-footer')) {
                 debug("Error scrapping account: (", loginDetails.online_access_username, ") blocked by Cloudflare ! :-(");
             } else {

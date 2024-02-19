@@ -98,6 +98,7 @@ def run(playwright, user, passw):
 
     except Exception as e:
         print(f"An error occurred: {e}")
+        # todo: record error
     finally:
         page.click(".forge-icon-button.mdc-ripple-upgraded--unbounded.mdc-ripple-upgraded[aria-label='View profile card']")
         time.sleep(5)

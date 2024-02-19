@@ -4,7 +4,7 @@ const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const path = require('path');
-
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
@@ -20,15 +20,19 @@ const customPuppeteerLaunchOptions = {
     __debug: debug,
     __clickUsingEvaluate: true,
     defaultNavigationTimeout: 90 * 1000,
-    defaultTimeout: 90 * 1000
+    defaultTimeout: 90 * 1000,
+    scraperId: 20
 }
+
+
+  
 
 let loginDetails = {
     loginUrl: 'https://www.duke-energy.com/my-account/sign-in',
     usernameSelector: "input[name*='usernameInput']",
     passwordSelector: "input[name*='passwordInput']",
     loginButtonSelector: '.container-sm button[type="submit"]',
-    loginSuccessSelector: '.UserNameMain1,.UserNameMain',
+    loginSuccessSelector: '.UserNameMain1,.UserNameMain,li div.relative.ease-in-out',
     badCredentialsSelector: ".text-red span",
     invalidFormDataEntered: ".form-field-error.text-red",
     online_access_username: '$$____________$$',
@@ -43,23 +47,90 @@ const dashboardSelectors = {
     invoiceFileNameFromServer: 'Billing.pdf'
 }
 
+async function clickthroughDisambiguation(page, buttonIndex=0) {
+    const elements = await page.$$('li div.relative.ease-in-out');
+  
+    // If the element exists, click on it
+    if (elements.length) {
+    
+      await elements[buttonIndex].click();
+      console.log('Element clicked.');
+      await randomSleepDuration(debug, 20, 25);
+    } else {
+        console.log('Element not found, no action taken.');
+    }
+    return elements.length
+}
+
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
 async function main() {
-
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
-
+    
     const {uniqueAccounts} = await getAccounts();
     for (let account of uniqueAccounts) {
+        const baseError = {
+            utility_company_scraper_id: 20,
+            online_access_username: account.online_access_username
+        }
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
 
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, loginDetails);
+            const disambiguationOptionCount = await clickthroughDisambiguation(browserHelper.page);
+            let activeDisambiguationOption = 0;
+
+                // For each business Partner
+            // .tipTop .MultiSelect
+            // .DropDown ul li // for each option here
+
+            const partnerSelect = await browserHelper.page.$(".tipTop .MultiSelect");
+            
+            if (partnerSelect) {
+                await partnerSelect.click()
+                const partnerOptions = await browserHelper.page.$$('.DropDown ul li');
+                await randomSleepDuration(debug)
+                await partnerSelect.click()
+                await randomSleepDuration(debug)
+                
+                for (let i = 0; i < partnerOptions.length; i++) {
+                    const partnerSelect = await browserHelper.page.$(".tipTop .MultiSelect");
+                    await partnerSelect.click()
+                    const partnerOptions = await browserHelper.page.$$('.DropDown ul li');
+                    debug("clicking Option", i)
+                    await partnerOptions[i].click()
+                    if (i > 0) await randomSleepDuration(debug, 15, 20)
+                    
+
+                    const errorMessage= await browserHelper.page.$(".mid_sectionerrorxt")
+                    if (!errorMessage) {
+
+                        await scrapeGlobalAccount(browserHelper.page, loginDetails);
+                        // const homeLink = await browserHelper.page.$("nav.navbar li.nav-item")
+                        // await homeLink.click()
+                    }
+                    await browserHelper.page.goto("https://www.duke-energy.com/my-account/sign-in/disambiguationpage")
+                    await randomSleepDuration(debug,15,20)
+                    await clickthroughDisambiguation(browserHelper.page);
+                }
+            } else {
+                await scrapeGlobalAccount(browserHelper.page, loginDetails);
+                if (disambiguationOptionCount) {
+                    for (let i = 1 ; i < disambiguationOptionCount ; i++) {
+                        await browserHelper.page.goto("https://www.duke-energy.com/my-account/sign-in/disambiguationpage")
+                        await randomSleepDuration(debug,15,20)
+                        await clickthroughDisambiguation(browserHelper.page, i);
+                        await scrapeGlobalAccount(browserHelper.page, loginDetails);
+                        
+                    }
+                }
+            }
+    
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
+            await savePuppeteerError(baseError, err)
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -92,7 +163,7 @@ async function getAccounts() {
         .select("online_access_username", "online_access_password", "acct_num")
 
     const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username)).slice(0,1)
     debug(uniqueAccounts);
     return {uniqueAccounts, acctNums};
 }
@@ -101,17 +172,21 @@ async function scrapeGlobalAccount(page) {
 
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
+
+    // click the option, do the loop
     const [, invoicesResponse] = await Promise.all([
         page.goto(dashboardSelectors.billsHistoryPage),
         page.waitForResponse(response => response.url().includes(dashboardSelectors.billsHistoryApiPath) && response.request().method() === 'POST')
     ]);
+
+    
     if (invoicesResponse.status() !== 200) {
         debug("Failed to listen for /getinvoicehistory response!")
         return;
     }
     let invoicesData = await invoicesResponse.json();
     invoicesData = invoicesData?.Result[0]?.invoiceRecords || [];
-    debug("invoicesData from API", JSON.stringify(invoicesData));
+    // debug("invoicesData from API", JSON.stringify(invoicesData));
 
     const accountsWithTheirMostRecentBill = {};
 
@@ -135,28 +210,41 @@ async function scrapeGlobalAccount(page) {
 
 }
 
+async function closeSurveyIfExists(page) {
+    const surveyCloseButton = await page.$("#QSIFeedbackButton-close-btn")
+    if (surveyCloseButton) {
+        debug("clicking survey close buttons")
+        await surveyCloseButton.click()
+    }
+}
+
 async function downloadInvoices(page, invoices) {
 
+    await randomSleepDuration(debug, 5, 10)
+    await closeSurveyIfExists(page)
     for (let i = 0; i < invoices.length; i++) {
-
+        
         const currentInvoice = invoices[i];
-
+        
         const invoiceFileNameFromServer = dashboardSelectors.invoiceFileNameFromServer;
         const invoiceNumber = currentInvoice.invoiceNumber;
         const accountNumber = currentInvoice.contractAccountNumber;
         const invoiceDate = currentInvoice.billEndDate;
-
+        
         await deleteFileIfExists(path.join(browserHelper.__downloadPath, invoiceFileNameFromServer));
-
+        
         debug(`[${accountNumber}] Downloading invoice ${invoiceNumber}`);
-
-        if (!((i + 1) % 25)) { // just in case, refresh the page after 25 files download so the jwt gets refreshed & does not expire (because we're not sure when it would)
+        
+        if (!((i + 1) % 5)) { // just in case, refresh the page after 25 files download so the jwt gets refreshed & does not expire (because we're not sure when it would)
             debug(`[${accountNumber}] Refreshing page to avoid JWT expiration`);
             await page.reload();
             await page.waitForSelector(dashboardSelectors.viewBillSelector);
             debug(`[${accountNumber}] Page refreshed`);
-            await randomSleepDuration(debug);
+            await randomSleepDuration(debug, 3,5);
+            await closeSurveyIfExists(page)
+            
         }
+
 
         const viewBillAnchor = await page.$(dashboardSelectors.viewBillSelector);
 
@@ -188,7 +276,7 @@ async function downloadInvoices(page, invoices) {
         await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
         debug(`[${accountNumber}]: ${targetBillFileName} Download finished.`);
         await deleteFileIfExists(path.join(browserHelper.__downloadPath, invoiceFileNameFromServer));
-        await randomSleepDuration(debug, 15, 20);
+        await randomSleepDuration(debug, 2, 5);
     }
 }
 

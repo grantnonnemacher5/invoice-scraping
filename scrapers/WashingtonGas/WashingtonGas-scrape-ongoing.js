@@ -3,6 +3,7 @@ const debug = require('debug')('ep-scraper:washingtongas');
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
@@ -23,6 +24,7 @@ const customPuppeteerLaunchOptions = {
     // args: ['--proxy-server=brd.superproxy.io:22225'],
     defaultNavigationTimeout: 60 * 1000,
     defaultTimeout: 60 * 1000,
+    scraperId: 17
 }
 
 let loginDetails = {
@@ -59,12 +61,17 @@ async function main() {
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
+        const baseError = {
+            utility_company_scraper_id: 17,
+            online_access_username: loginDetails.online_access_username,
+        }
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         try {
             await browserHelper.logIn(loginDetails);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
             debug("Error scrapping account: ", loginDetails.online_access_username, err)
+            await savePuppeteerError(baseError, err)
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);

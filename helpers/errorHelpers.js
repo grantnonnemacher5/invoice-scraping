@@ -5,7 +5,8 @@ const jwt = process.env.ADMIN_JWT
 
 function saveError(error, e={}, type="puppeteer") {
   error.error_type = type
-  error.error = e.message
+  error.error = e.message + "\n" + (e.stack || "")
+  console.log("Saving error log...", error)
   return axios.post(
     "https://live.energyprint.com/v1/admin/scraper_error_logs", 
     error,
@@ -13,11 +14,9 @@ function saveError(error, e={}, type="puppeteer") {
   )
 }
 
- function savePuppeteerError(error, e) {
-  return saveError(error,e)
-}
+const savePuppeteerError = saveError;
 
- function saveLoginError(error, e) {
+function saveLoginError(error, e) {
   return saveError(error,e, "login")
 }
 

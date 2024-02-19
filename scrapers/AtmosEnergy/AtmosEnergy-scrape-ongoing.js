@@ -58,17 +58,17 @@ async function main() {
             console.log("logging in...")
             await page.click('#authenticate_button_Login')
             await navigationPromise;
-
+            let accountLinks;
             try {
                 await navigationPromise;
+                
+                console.log("looking for accountLinks...")
+                accountLinks = await page.$$eval("a.btnCommon.btnCompact", anchors => {
+                    return [...new Set(anchors.map(anchor => anchor.href).filter(href => /singleAccount/.test(href)))];
+                });
             } catch(e) {
                 await saveLoginError(baseError, e)
             }
-
-            console.log("looking for accountLinks...")
-            const accountLinks = await page.$$eval("a.btnCommon.btnCompact", anchors => {
-                return [...new Set(anchors.map(anchor => anchor.href).filter(href => /singleAccount/.test(href)))];
-            });
 
             console.log(accountLinks)
 

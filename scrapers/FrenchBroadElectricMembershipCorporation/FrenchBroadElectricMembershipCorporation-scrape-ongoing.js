@@ -12,6 +12,7 @@ const {
     ensureFolderExists,
     getCookieFromResponse
 } = require("../../helpers/scraperHelpers");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -33,6 +34,10 @@ async function main() {
     for (let account of uniqueAccounts) {
         apiDetails.online_access_username = account.online_access_username;
         apiDetails.online_access_password = account.online_access_password;
+        const baseError = {
+            utility_company_scraper_id: 48,
+            online_access_username: loginDetails.online_access_username,
+        }
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${apiDetails.online_access_username} ======================================================`);
 
         try {
@@ -41,6 +46,7 @@ async function main() {
             await scrapeGlobalAccount(apiDetails);
         } catch (err) {
             debug("Error scrapping account: (", apiDetails.online_access_username, ")", err);
+            await savePuppeteerError(baseError, err)
             await randomSleepDuration(debug, 120, 180);
         }
         debug(`END: ===================================== ${vendor} | ${apiDetails.online_access_username} ======================================================`);
