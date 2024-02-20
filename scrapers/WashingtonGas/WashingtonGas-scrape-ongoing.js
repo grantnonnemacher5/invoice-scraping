@@ -1,7 +1,5 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:washingtongas');
-const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {

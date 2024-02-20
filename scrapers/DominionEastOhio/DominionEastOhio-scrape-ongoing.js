@@ -1,10 +1,7 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:dominioneastohio');
-const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const {removeRepeatedHalf} = require("../../helpers/stringHelpers")
-const fs = require("fs")
 const {
     sleep,
     randomSleepDuration,
@@ -13,7 +10,8 @@ const {
     waitUntilFilesExist,
     ensureFileIsSavedWithCorrectName, 
     deleteFileIfExists,
-    deleteFilesWithoutPrefix
+    deleteFilesWithoutPrefix,
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
 

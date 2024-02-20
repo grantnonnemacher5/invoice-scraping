@@ -1,7 +1,5 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:directenergy');
-const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const path = require('path');
 const {deleteFilesWithoutPrefix} = require("../../helpers/scraperHelpers")

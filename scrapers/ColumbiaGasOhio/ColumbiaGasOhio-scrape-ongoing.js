@@ -1,7 +1,5 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:columbiagasohio');
-const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const {deleteFilesWithoutPrefix} = require("../../helpers/scraperHelpers")
 const path = require('path');

@@ -12,7 +12,8 @@ const {
     ensureFolderExists,
     waitUntilFilesExist,
     ensureFileIsSavedWithCorrectName,
-    deleteFileIfExists
+    deleteFileIfExists,
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
 

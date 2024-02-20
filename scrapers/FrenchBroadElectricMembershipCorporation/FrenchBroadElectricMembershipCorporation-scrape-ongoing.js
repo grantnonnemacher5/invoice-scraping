@@ -1,7 +1,5 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:frenchbroadelectricmembershipcorporation');
-const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
@@ -37,11 +35,12 @@ async function main() {
         apiDetails.online_access_password = account.online_access_password;
         const baseError = {
             utility_company_scraper_id: 48,
-            online_access_username: loginDetails.online_access_username,
+            online_access_username: apiDetails.online_access_username,
         }
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${apiDetails.online_access_username} ======================================================`);
 
         try {
+            console.log("Logging in...", apiDetails.online_access_username, apiDetails.online_access_password)
             apiDetails.JSESSIONID_COOKIE = await loginApi(apiDetails.online_access_username, apiDetails.online_access_password);
             // apiDetails.JSESSIONID_COOKIE = "-----------" // for testing, we can set the cookie manually from a successful login call and comment the above line
             await scrapeGlobalAccount(apiDetails);

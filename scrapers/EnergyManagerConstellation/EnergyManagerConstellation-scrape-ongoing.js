@@ -1,13 +1,12 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:emc');
-const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
-    ensureFolderExists
+    ensureFolderExists,
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 const {DateTime} = require("luxon");
 

@@ -115,7 +115,7 @@ async function getAccounts(utility_company_id, options={}) {
         .join("utility_accounts as ua", "uam.utility_account_id", "ua.id")
         .where("delivery_method", "LIKE", "%online%")
         .whereIn("ua.status", ["Active", "Onboarding"])
-        .andWhere({utility_company_id: 164})
+        .andWhere({utility_company_id})
         .andWhere("uam.billing_status", "!=", "Login Issue")
         .andWhere("uam.billing_status", "!=", "Account Update")
         .select("online_access_username", "online_access_password", "acct_num")
