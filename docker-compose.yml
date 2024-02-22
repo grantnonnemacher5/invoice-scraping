@@ -13,6 +13,8 @@ services:
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
     command: [ "npm","run","start:pepco" ]
+
+# command: [ "npm","run","start:directenergy" ]
 #    command: [ "npm","run","start:dukeenergy" ]
 #    command: [ "npm","run","start:minnesotaenergyresources" ]
 #    command: [ "npm","run","start:cityoflogan" ]

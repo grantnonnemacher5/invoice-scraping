@@ -4,7 +4,7 @@ const fs = require('fs').promises;
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
-const {sleep} = require("../../helpers/scraperHelpers")
+const {sleep, getAccounts} = require("../../helpers/scraperHelpers")
 const { DateTime } = require('luxon');
 
 function convertDateToYYYYMMDD(dateString) {
@@ -29,14 +29,9 @@ async function main() {
 
     // Navigate to the login page
 
+    const {uniqueAccounts} = await getAccounts(118)
 
-    const accounts = await db("utility_accounts")
-                            .where("delivery_method", "LIKE", "%online%")
-                            .whereIn("status", ["Active", "Onboarding"])
-                            .andWhere({utility_company_id: 118})
-                            .select("online_access_username", "online_access_password", "acct_num")
-
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username ).slice(0,1)
+    // const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username ).slice(0,1)
     console.log(uniqueAccounts)
 
      const startUrl = "https://customerweb.bloomingtonmn.gov/"
