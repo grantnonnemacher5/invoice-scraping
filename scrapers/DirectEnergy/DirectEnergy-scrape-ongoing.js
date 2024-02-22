@@ -20,7 +20,8 @@ const customPuppeteerLaunchOptions = {
     __debug: debug,
     __postSubmitWaitOptions: {waitUntil: 'networkidle2'},
     defaultNavigationTimeout: 180 * 1000,
-    defaultTimeout: 180 * 1000
+    defaultTimeout: 180 * 1000,
+    __screenshotDir: `./logs/DirectEnergy`
 }
 
 let loginDetails = {
@@ -64,11 +65,12 @@ const dashboardSelectors = {
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 const EXCLUDED_USERNAMES = ['********']
+const EXCLUDED_WEBSITES = ["https://portal.capturis.com/web//cihtm/cih.htm"]
 async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(87, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts} = await getAccounts(87, {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -94,7 +96,7 @@ async function scrapeGlobalAccount(page) {
     const profiles = await getProfilesFromPage(page);
 
     // loop over the profiles and scrape their accounts invoices
-    for (let i = 0; i < profiles.length; i++) {
+    for (let i = 97; i < profiles.length; i++) {
         await randomSleepDuration(debug);
         debug(`[${loginDetails.online_access_username}]: START scraping profile [${profiles[i].name}]: (${i + 1}/${profiles.length})`);
 
@@ -119,9 +121,9 @@ async function getProfilesFromPage(page) {
     let profiles = [];
     for (let i = 0; i < allItems.length; i++) {
         const item = allItems[i];
-        if (i > 0 && await item.$('.divider')) {
-            debug(`[${loginDetails.online_access_username}] Found a .divider, stopping the loop`);
-            break;
+        if (i > 0 && ((await item.$('.divider')) || (await item.$(`div[ng-if="customerdata.Type=='Management Companies'"]`)))) {
+            debug(`[${loginDetails.online_access_username}] Found a .divider, skipping item...`);
+            continue;
         }
         const profileItem = await item.$(dashboardSelectors.profileItemSelector);
         const profileName = await page.evaluate(el => el.textContent?.trim(), profileItem);
@@ -201,6 +203,7 @@ async function selectFromToDatesInterval(page) {
     }, dashboardSelectors.datePickerSelector, dashboardSelectors.fromDate, dashboardSelectors.toDate);
 
     // gas
+    debug("Doing gas...")
     if (await browserHelper.isElementIsVisible(await page.$(dashboardSelectors.applyDateRangeButtonGas))) {
         await Promise.all([
             browserHelper.clickAndBypassProtocolTimeoutErrorIfNeeded(dashboardSelectors.applyDateRangeButtonGas),
@@ -209,11 +212,17 @@ async function selectFromToDatesInterval(page) {
     }
     await randomSleepDuration(debug);
     // power
+    debug("Doing power...")
     if (await browserHelper.isElementIsVisible(await page.$(dashboardSelectors.applyDateRangeButtonPower))) {
-        await Promise.all([
-            browserHelper.clickAndBypassProtocolTimeoutErrorIfNeeded(dashboardSelectors.applyDateRangeButtonPower),
-            page.waitForResponse(response => response.url().includes('api/billing/GetInvoicesByAccount?'))
-        ]);
+        try {
+
+            await Promise.all([
+                browserHelper.clickAndBypassProtocolTimeoutErrorIfNeeded(dashboardSelectors.applyDateRangeButtonPower),
+                page.waitForResponse(response => response.url().includes('api/billing/GetInvoicesByAccount?'))
+            ]);
+        } catch(e) {
+            debug("Error contacting API for power stats:", e)
+        }
     }
 
     await randomSleepDuration(debug);
@@ -270,7 +279,11 @@ async function scrapeCommodityInvoicesFromPage(page, profile, commodity) {
         }
 
         const invoiceDate = await invoice.$eval(dashboardSelectors.invoiceDateSelector, el => el.textContent?.trim()?.replace(/(\d{2})-(\d{2})-(\d{4})/, "$3$1$2"));
-        const invoiceNumber = await invoice.$eval(dashboardSelectors.invoiceFileSelector, el => el.textContent?.replace(/\s/g, "").trim());
+        // const invoiceNumber = await invoice.$eval(dashboardSelectors.invoiceFileSelector, el => el ? el.textContent?.replace(/\s/g, "").trim() : null);
+        const invoiceFile = await invoice.$(dashboardSelectors.invoiceFileSelector);
+        const invoiceNumber = invoiceFile 
+        ? await invoiceFile.evaluate(el => el.textContent?.replace(/\s/g, "").trim())
+        : null;
         if (!invoiceDate || !invoiceNumber) {
             debug(`[${loginDetails.online_access_username}]:[${profile.name}][${commodity}] Could not parse the invoice date/number. Skipping..`);
             continue;

@@ -8,6 +8,7 @@ const {
 const {saveLoginError} = require("../helpers/errorHelpers")
 const usersAgents = require("../data/userAgents");
 const path = require("path");
+const fs = require("fs")
 
 class BrowserHelper {
 
@@ -48,7 +49,28 @@ class BrowserHelper {
         this.defaultTimeout = launchOptions.defaultTimeout || process.env.DEFAULT_TIMEOUT_IN_SECONDS * 1000; // 60 seconds,
         this.__postSubmitWaitOptions = launchOptions.__postSubmitWaitOptions || {waitUntil: 'networkidle0'};
         this.__clickUsingEvaluate = launchOptions.__clickUsingEvaluate;
+        this.screenshotLog = []
+        this.__screenshotDir = launchOptions.__screenshotDir
         this.page = null;
+
+        // setTimeout(_ => this.updateScreenshot(), 20000)
+    }
+    
+    async updateScreenshot() {
+        try {
+
+            if (this.page && this.screenshotDir) {
+                const clip = { x: 0, y: 0, width: 1280, height: 2400 }
+                const buffer = await this.page.screenshot({ fullPage: false, clip });
+                if (this.screenshotLog.length > 10) this.screenshotLog.shift()
+                this.screenshotLog.push(buffer)
+                const filepath = path.join(this.__screenshotDir, `${Date.now()}.png`)
+                fs.writeFileSync(filepath, buffer)
+            }
+        } catch(e) {
+            this.__debug("Failed to save screenshot", e)
+        }
+        setTimeout(_ => this.updateScreenshot(), 20000)
     }
 
     async getBrowserInstance() {
