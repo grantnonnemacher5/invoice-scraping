@@ -11,7 +11,9 @@ const {
     ensureFolderExists,
     waitUntilFilesExist,
     ensureFileIsSavedWithCorrectName,
-    deleteFileIfExists, deleteFilesWithoutPrefix
+    deleteFileIfExists,
+    deleteFilesWithoutPrefix,
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
@@ -23,9 +25,6 @@ const customPuppeteerLaunchOptions = {
     defaultTimeout: 90 * 1000,
     scraperId: 20
 }
-
-
-  
 
 let loginDetails = {
     loginUrl: 'https://www.duke-energy.com/my-account/sign-in',

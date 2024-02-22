@@ -3,7 +3,7 @@ const fs = require('fs').promises;
 const {formatDateToYYYYMMDD} = require("../../helpers/dateHelpers")
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
-const {sleep} = require("../../helpers/scraperHelpers")
+const {sleep, getAccounts} = require("../../helpers/scraperHelpers")
 
 const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
 const puppeteer = require('puppeteer');
@@ -13,19 +13,13 @@ const SUMMARY_ACCOUNTS = ["fr5300"]
 
 async function main() {
 
-    const accounts = await db("utility_accounts")
-                            .where("delivery_method", "LIKE", "%online%")
-                            .whereIn("status", ["Active", "Onboarding"])
-                            .andWhere({utility_company_id: 44})
-                            .select("online_access_username", "online_access_password", "acct_num")
-    const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter( a => a.online_access_username )
-    console.log(uniqueAccounts)
-    await deleteFileIfExists("pdfs/my.pdf")
+
+    const {uniqueAccounts} = getAccounts(44)
     
-
-
+    
+    
     for (let i in uniqueAccounts) {
+        await deleteFileIfExists("pdfs/my.pdf")
         let account = uniqueAccounts[i]
         try {
 

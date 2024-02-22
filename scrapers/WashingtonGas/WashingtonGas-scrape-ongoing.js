@@ -1,14 +1,13 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:washingtongas');
-const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist
+    waitUntilFilesExist,
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
@@ -46,7 +45,7 @@ const dashboardSelectors = {
 }
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
-
+const EXCLUDED_USERNAMES = ['********']
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
     browserHelper.submitFormPromise = overrideSubmitFormPromise
@@ -57,7 +56,7 @@ async function main() {
             online_access_password: '___!'
         },
     ]*/
-    const {uniqueAccounts} = await getAccounts();
+    const {uniqueAccounts} = await getAccounts(164, {EXCLUDED_USERNAMES});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -81,20 +80,7 @@ async function main() {
     process.exit();
 }
 
-const EXCLUDED_USERNAMES = ['********']
 
-// TODO refactor this and move it to scraperHelpers and pass it utility_company_id (164 in this case) but kept here only as we start
-async function getAccounts() {
-    const accounts = await db("utility_accounts")
-        .where("delivery_method", "LIKE", "%online%")
-        .whereIn("status", ["Active", "Onboarding"])
-        .andWhere({utility_company_id: 164})
-        .select("online_access_username", "online_access_password", "acct_num")
-    const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
-    debug(uniqueAccounts);
-    return {uniqueAccounts, acctNums};
-}
 
 async function scrapeGlobalAccount(page, account) {
     const accounts = await getAccountsListFromSelectDiv(page);

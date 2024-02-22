@@ -1,13 +1,12 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:emc');
-const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
-    ensureFolderExists
+    ensureFolderExists,
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 const {DateTime} = require("luxon");
 
@@ -52,9 +51,11 @@ const dashboardSelectors = {
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
+const EXCLUDED_USERNAMES = ['********']
+
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
-    const {uniqueAccounts, acctNums} = await getAccounts();
+    const {uniqueAccounts, acctNums} = await getAccounts(147, {EXCLUDED_USERNAMES});
 
     /* const uniqueAccounts = [
         {
@@ -83,20 +84,6 @@ async function main() {
 
     await browserHelper.closeBrowser();
     process.exit();
-}
-
-const EXCLUDED_USERNAMES = ['********']
-// TODO refactor this and move it to scraperHelpers and pass it utility_company_id (147 in this case) but kept here only as we start
-async function getAccounts() {
-    const accounts = await db("utility_accounts")
-        .where("delivery_method", "LIKE", "%online%")
-        .whereIn("status", ["Active", "Onboarding"])
-        .andWhere({utility_company_id: 147})
-        .select("online_access_username", "online_access_password", "acct_num")
-    const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
-    debug(uniqueAccounts);
-    return {uniqueAccounts, acctNums};
 }
 
 async function scrapeGlobalAccount(page, account) {
