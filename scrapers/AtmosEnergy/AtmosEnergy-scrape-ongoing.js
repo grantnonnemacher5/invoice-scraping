@@ -12,33 +12,37 @@ const { saveLoginError, savePuppeteerError } = require("../../helpers/errorHelpe
 const SUMMARY_ACCOUNTS = ["fr5300"]
 
 async function main() {
+    try {
 
+    
+    console.log("starting to scrape Atmos Energy")
 
-    const {uniqueAccounts} = getAccounts(44)
+    const {uniqueAccounts, acctNums} = await getAccounts(44)
     
-    
+    console.log(uniqueAccounts)
     
     for (let i in uniqueAccounts) {
         await deleteFileIfExists("pdfs/my.pdf")
         let account = uniqueAccounts[i]
+        let {online_access_username, online_access_password, acct_num} = account
+        const baseError = {
+            utility_company_scraper_id: 44,
+            online_access_username,
+        }
+        
+        console.log("Starting to scrape login: ", online_access_username)
+
+        const browser = await puppeteer.launch({ 
+            headless: false,
+            defaultViewport: null,
+            userDataDir: `${process.cwd()}\\chrome-data-dir`,
+            args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
+        });
+        const page = await browser.newPage();
         try {
 
         
             
-            let {online_access_username, online_access_password, acct_num} = account
-            const baseError = {
-                utility_company_scraper_id: 44,
-                online_access_username,
-            }
-            console.log("Starting to scrape login: ", online_access_username)
-
-            const browser = await puppeteer.launch({ 
-                headless: false,
-                defaultViewport: null,
-                userDataDir: `${process.cwd()}\\chrome-data-dir`,
-                args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
-            });
-            const page = await browser.newPage();
         
         
             await page.goto('https://www.atmosenergy.com/accountcenter/logon/login.html')
@@ -125,6 +129,9 @@ async function main() {
     }
 
     process.exit()
+    } catch(e) {
+        console.log(e)
+    }
 }
 
 

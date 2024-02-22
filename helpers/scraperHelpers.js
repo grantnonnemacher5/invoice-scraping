@@ -118,11 +118,11 @@ async function getAccounts(utility_company_id, options={}) {
         .andWhere({utility_company_id})
         .andWhere("uam.billing_status", "!=", "Login Issue")
         .andWhere("uam.billing_status", "!=", "Account Update")
-        .select("online_access_username", "online_access_password", "acct_num")
+        .select("online_access_username", "online_access_password", "online_access_url", "acct_num")
     const acctNums = accounts.map(a => a.acct_num)
-    let uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username)
-    if (options.EXCLUDED_USERNAMES) uniqueAccounts = uniqueAccounts.filter( a => !options.EXCLUDED_USERNAMES.includes(a.online_access_username))
-    console.log(uniqueAccounts)
+    let uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password", "online_access_url"]).filter(a => a.online_access_username)
+    if (options.EXCLUDED_WEBSITES) uniqueAccounts = uniqueAccounts.filter( a => !options.EXCLUDED_WEBSITES.includes(a.online_access_url)) // Sometimes we get bills from a third-party distributor, like Capterris
+    if (options.EXCLUDED_USERNAMES) uniqueAccounts = uniqueAccounts.filter( a => !options.EXCLUDED_USERNAMES.includes(a.online_access_username)) // Sometimes we have bogus usernames like '*******' in the db. Not sure why
     debug(uniqueAccounts);
     return {uniqueAccounts, acctNums};
 }
