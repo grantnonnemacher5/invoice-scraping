@@ -9,6 +9,7 @@
 & .\exec\do_french_broad_electric.ps1 # all third - 4th week of month
 & .\exec\do_city_of_logan.ps1
 & .\exec\do_dominion_east_ohio.ps1
+& .\exec\do_pepco.ps1
 
 # & .\exec\do_minnesota_energy_resources.ps1
 # & .\exec\do_columbia.ps1

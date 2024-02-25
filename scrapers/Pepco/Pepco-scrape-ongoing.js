@@ -7,6 +7,7 @@ const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
+    getAccounts,
     deleteFilesWithoutPrefix, waitUntilFilesExist, ensureFileIsSavedWithCorrectName, deleteFileIfExists
 } = require("../../helpers/scraperHelpers");
 const path = require("path");
@@ -43,7 +44,7 @@ const dashboardSelectors = {
     includeHiddenAccounts: false,
     includeHiddenAccountsSelector: '#chkBxShowHidden',
     recordNotFoundSelector: '.dataTables_empty',
-    viewBillDetailsSelector: '[ng-click="viewBill()"]',
+    viewBillDetailsSelector: '[ng-click="viewBill()"], .pay-bill-view-bill-details span',
     billDateSelector: '.exc-mybill-slat .exc-col2',
     downloadBillSelector: '[ng-click="download()"]',
     downloadPDFApiPath: '/billing/doc/',
@@ -52,12 +53,13 @@ const dashboardSelectors = {
 }
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
-
+const EXCLUDED_USERNAMES = ['********']
+const EXCLUDED_WEBSITES = ['https://portal.capturis.com/web//cihtm/cih.htm']
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts();
-    for (let account of uniqueAccounts) {
+    const {uniqueAccounts} = await getAccounts(140, {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES});
+    for (let account of uniqueAccounts.slice(7,8)) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -74,33 +76,6 @@ async function main() {
     }
     await browserHelper.closeBrowser();
     process.exit();
-}
-
-const EXCLUDED_USERNAMES = ['********']
-
-// TODO refactor this and move it to scraperHelpers and pass it utility_company_id (140 in this case) but kept here only as we start
-async function getAccounts() {
-
-    /*
-        return {
-            uniqueAccounts: [
-                {
-                    online_access_username: '_____',
-                    online_access_password: '_____'
-                },
-
-            ]
-        };
-    */
-    const accounts = await db("utility_accounts")
-        .where("delivery_method", "LIKE", "%online%")
-        .whereIn("status", ["Active", "Onboarding"])
-        .andWhere({utility_company_id: 140})
-        .select("online_access_username", "online_access_password", "acct_num")
-    const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
-    debug(uniqueAccounts);
-    return {uniqueAccounts, acctNums};
 }
 
 async function scrapeGlobalAccount(page) {
@@ -211,6 +186,23 @@ async function searchForAccountNumber(page, accountNumber) {
     return !(await page.$(dashboardSelectors.recordNotFoundSelector));
 }
 
+async function closePhoneNumberUpdateIfPresent(page) {
+    if (await page.$(".component.phone-number-update-modal")) {
+        debug("clicking .no-thanks")
+        try {
+
+            const noThanksButton = await page.$(".no-thanks")
+            if (noThanksButton) await noThanksButton.click()
+        } catch(e) {
+            debug("Error clicking no thanks:", e)
+        }
+        
+
+        await randomSleepDuration(debug);
+    }
+}
+
+
 async function openAccountBillsDetailsPage(page, accountNumber) {
 
     debug(`[${loginDetails.online_access_username}][${accountNumber}] clicking account view button..`);
@@ -219,6 +211,11 @@ async function openAccountBillsDetailsPage(page, accountNumber) {
         page.waitForNavigation({waitUntil: 'networkidle0'})
     ]);
     debug(`[${loginDetails.online_access_username}][${accountNumber}] clicking account view button OK`);
+    await randomSleepDuration(debug, 5,10)
+
+    await closePhoneNumberUpdateIfPresent(page)
+
+    // view bill details
 
     await randomSleepDuration(debug);
 
