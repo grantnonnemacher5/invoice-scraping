@@ -4,6 +4,10 @@ const axios = require('axios')
 const jwt = process.env.ADMIN_JWT
 
 function saveError(error, e={}, type="puppeteer") {
+  if (!jwt) {
+    console.log("No JWT found, not saving error log...")
+    return
+  }
   error.error_type = type
   error.error = e.message + "\n" + (e.stack || "")
   console.log("Saving error log...", error)
