@@ -238,19 +238,17 @@ class BrowserHelper {
             await this.debugCurrentPage(debugMessage);
             // for bad form entered data like invalid email format and also sometimes for wrong credentials, navigation is not triggered so we must handle these cases as well
             if (e.message.match(/navigation/i)) {
-
-                const badFormEntrieErrors = await page.$(loginDetails.invalidFormDataEntered);
-                if (badFormEntrieErrors !== null && (await this.isElementIsVisible(badFormEntrieErrors))) {
+                const badFormEntrieErrors = loginDetails.invalidFormDataEntered ? await page.$(loginDetails.invalidFormDataEntered) : null;
+                const badCredentialsElement = loginDetails.badCredentialsSelector ? await page.$(loginDetails.badCredentialsSelector) : null;
+                if (await this.isElementIsVisible(badFormEntrieErrors)) {
                     this.__debug((await badFormEntrieErrors.evaluate(element => element.textContent)).trim());
-                }
-
-                const badCredentialsElement = await page.$(loginDetails.badCredentialsSelector);
-                if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
+                } else if (await this.isElementIsVisible(badCredentialsElement)) {
                     this.__debug((await badCredentialsElement.evaluate(element => element.textContent)).trim());
                 }
+            } else {
+                this.__debug("Error", e);
+                throw new Error(debugMessage);
             }
-            this.__debug("Error", e);
-            throw new Error(debugMessage);
         }
 
         // wait for bad credentials selector or successfully logged in selector
