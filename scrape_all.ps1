@@ -4,7 +4,7 @@
 & .\exec\do_washington_gas.ps1
 & .\exec\do_city_of_ankeny.ps1
 & .\exec\do_mustang.ps1 # all first of the month
-& .\exec\do_bahamas_power_and_light.ps1 # all end of the month
+& .\exec\do_bahamas_power_and_light.ps1 # all end of the month - Do this on the 7th?
 & .\exec\do_florida_keys_aqueduct_authority.ps1 # all second week of month
 & .\exec\do_french_broad_electric.ps1 # all third - 4th week of month
 & .\exec\do_city_of_logan.ps1
