@@ -54,13 +54,17 @@ async function renameFile(directory, oldName, newName) {
     await fsPromise.rename(path.join(directory, oldName), path.join(directory, newName));
 }
 
-async function filesExist(directory, filesNames) {
+async function filesExist(directory, filesNamesOrRegex) {
     const files = await fsPromise.readdir(directory);
-    const fileExists = files.some(file => filesNames.includes(file));
-    if (!fileExists) {
-        throw new Error(`None of the files ${filesNames} exists yet in ${directory}`);
+    let doesFileExists;
+    if (filesNamesOrRegex.every(item => item instanceof RegExp)) {
+        doesFileExists = files.some(file => filesNamesOrRegex.some(regex => file.match(regex)));
+    } else {
+        doesFileExists = files.some(file => filesNamesOrRegex.includes(file));
     }
-
+    if (!doesFileExists) {
+        throw new Error(`None of the files ${filesNamesOrRegex} exists yet in ${directory}`);
+    }
 }
 
 async function waitUntilFilesExist(path, files, downloadStartTime = Date.now(), downloadTimeout = 60000) {
@@ -110,7 +114,27 @@ async function deleteFilesWithoutPrefix(directoryPath, prefix) {
     }
 }
 
-async function getAccounts(utility_company_id, options={}) {
+async function getFileNameMatchingRegex(directoryPath, regex) {
+    const files = await fsPromise.readdir(directoryPath);
+    const matchingFiles = files.filter(file => regex.test(file));
+    if (!matchingFiles.length) {
+        debug(`No file matching regex ${regex} found in ${directoryPath}`);
+    }
+    return matchingFiles[0];
+}
+
+async function getAccounts(utility_company_id, options = {}) {
+
+/*
+   return {
+        uniqueAccounts: [
+            {
+                "online_access_username": "____",
+                "online_access_password": "____",
+            }
+        ]
+    }
+*/
     const accounts = await db("utility_account_meters as uam")
         .join("utility_accounts as ua", "uam.utility_account_id", "ua.id")
         .where("delivery_method", "LIKE", "%online%")
@@ -138,5 +162,7 @@ module.exports = {
     ensureFileIsSavedWithCorrectName,
     getCookieFromResponse,
     deleteFilesWithoutPrefix,
-    getAccounts
+    getAccounts,
+    getFileNameMatchingRegex,
+    filesExist
 }
