@@ -12,7 +12,7 @@ if ($day -le 7) {
 
   .\exec\upload_files.ps1 -localFolder .\pdfs\$s3Dir -scrapeDir $s3Dir
 
-  node .\import\trigger-invoyage-import.js $s3Dir
+  node .\import\trigger-invoyage-import.js $s3Dir Auto
 } else {
     Write-Output "It's not the first week of the month."
 }

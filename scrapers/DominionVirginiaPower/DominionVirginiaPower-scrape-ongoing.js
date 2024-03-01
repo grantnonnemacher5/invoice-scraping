@@ -22,7 +22,8 @@ const customPuppeteerLaunchOptions = {
     __clickUsingEvaluate: true,
     __requiresStealth: true,
     defaultNavigationTimeout: 120 * 1000,
-    defaultTimeout: 120 * 1000
+    defaultTimeout: 120 * 1000,
+    scraperId: 4
 }
 
 let loginDetails = {
@@ -71,7 +72,7 @@ async function main() {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         const baseError = {
-            // utility_company_scraper_id: "_____", // TODO upadte this with correct ID
+            utility_company_scraper_id: 4, // TODO upadte this with correct ID
             online_access_username: loginDetails.online_access_username,
         }
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
