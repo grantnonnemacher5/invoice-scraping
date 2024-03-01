@@ -1,7 +1,5 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:frenchbroadelectricmembershipcorporation');
-const db = require("../../data/dw-config")
-const {arrayUniq} = require("../../helpers/arrayHelpers")
 const axios = require('axios');
 const fs = require('fs');
 const path = require('path');
@@ -10,7 +8,8 @@ const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    getCookieFromResponse
+    getCookieFromResponse,
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
@@ -28,19 +27,20 @@ const apiDetails = {
     JSESSIONID_COOKIE: null,
 }
 const missingAccts = [{accountNumber: "69907001", accountId: 7503171}, {accountNumber: "69906005", accountId: 17153283}]
-
+const EXCLUDED_USERNAMES = ['********']
 async function main() {
-    const {uniqueAccounts} = await getAccounts();
+    const {uniqueAccounts} = await getAccounts(1123, {EXCLUDED_USERNAMES});
     for (let account of uniqueAccounts) {
         apiDetails.online_access_username = account.online_access_username;
         apiDetails.online_access_password = account.online_access_password;
         const baseError = {
             utility_company_scraper_id: 48,
-            online_access_username: loginDetails.online_access_username,
+            online_access_username: apiDetails.online_access_username,
         }
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${apiDetails.online_access_username} ======================================================`);
 
         try {
+            console.log("Logging in...", apiDetails.online_access_username, apiDetails.online_access_password)
             apiDetails.JSESSIONID_COOKIE = await loginApi(apiDetails.online_access_username, apiDetails.online_access_password);
             // apiDetails.JSESSIONID_COOKIE = "-----------" // for testing, we can set the cookie manually from a successful login call and comment the above line
             await scrapeGlobalAccount(apiDetails);
@@ -52,32 +52,6 @@ async function main() {
         debug(`END: ===================================== ${vendor} | ${apiDetails.online_access_username} ======================================================`);
     }
     process.exit();
-}
-
-const EXCLUDED_USERNAMES = ['********']
-
-// TODO refactor this and move it to scraperHelpers and pass it utility_company_id (1123 in this case) but kept here only as we start
-async function getAccounts() {
-
-    /*
-            return {
-                uniqueAccounts: [
-                    {
-                        online_access_username: '____________________',
-                        online_access_password: '____________________'
-                    }
-                ]
-            };
-    */
-    const accounts = await db("utility_accounts")
-        .where("delivery_method", "LIKE", "%online%")
-        .whereIn("status", ["Active", "Onboarding"])
-        .andWhere({utility_company_id: 1123})
-        .select("online_access_username", "online_access_password", "acct_num")
-    const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username))
-    debug(uniqueAccounts);
-    return {uniqueAccounts, acctNums};
 }
 
 async function scrapeGlobalAccount() {

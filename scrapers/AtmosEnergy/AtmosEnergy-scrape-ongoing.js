@@ -3,7 +3,7 @@ const fs = require('fs').promises;
 const {formatDateToYYYYMMDD} = require("../../helpers/dateHelpers")
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
-const {sleep} = require("../../helpers/scraperHelpers")
+const {sleep, getAccounts} = require("../../helpers/scraperHelpers")
 
 const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
 const puppeteer = require('puppeteer');
@@ -12,21 +12,26 @@ const { saveLoginError, savePuppeteerError } = require("../../helpers/errorHelpe
 const SUMMARY_ACCOUNTS = ["fr5300"]
 
 async function main() {
+    try {
 
-    const accounts = await db("utility_accounts")
-                            .where("delivery_method", "LIKE", "%online%")
-                            .whereIn("status", ["Active", "Onboarding"])
-                            .andWhere({utility_company_id: 44})
-                            .select("online_access_username", "online_access_password", "acct_num")
-    const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter( a => a.online_access_username )
-    console.log(uniqueAccounts)
-    await deleteFileIfExists("pdfs/my.pdf")
     
+    console.log("starting to scrape Atmos Energy")
 
-
+    const {uniqueAccounts, acctNums} = await getAccounts(44)
+    
+    console.log(uniqueAccounts)
+    
     for (let i in uniqueAccounts) {
+        await deleteFileIfExists("pdfs/my.pdf")
         let account = uniqueAccounts[i]
+        let {online_access_username, online_access_password, acct_num} = account
+        const baseError = {
+            utility_company_scraper_id: 44,
+            online_access_username,
+        }
+        
+        console.log("Starting to scrape login: ", online_access_username)
+
         const browser = await puppeteer.launch({ 
             headless: false,
             defaultViewport: null,
@@ -35,13 +40,6 @@ async function main() {
         });
         try {
 
-        
-            
-            let {online_access_username, online_access_password, acct_num} = account
-            const baseError = {
-                utility_company_scraper_id: 44,
-                online_access_username,
-            }
             console.log("Starting to scrape login: ", online_access_username)
 
 
@@ -134,6 +132,9 @@ async function main() {
     }
 
     process.exit()
+    } catch(e) {
+        console.log(e)
+    }
 }
 
 
