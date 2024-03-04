@@ -38,11 +38,12 @@ async function main() {
             userDataDir: `${process.cwd()}\\chrome-data-dir`,
             args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
         });
-        const page = await browser.newPage();
         try {
 
-        
-            
+            console.log("Starting to scrape login: ", online_access_username)
+
+
+            const page = await browser.newPage();
         
         
             await page.goto('https://www.atmosenergy.com/accountcenter/logon/login.html')
@@ -123,9 +124,11 @@ async function main() {
         } catch(e) {
             console.log("Error scraping account,", account)
             await savePuppeteerError(baseError, e)
+        } finally {
+            console.log("closing browser... ")
+            await browser.close();
+
         }
-        console.log("closing browser... ")
-        await browser.close();
     }
 
     process.exit()
