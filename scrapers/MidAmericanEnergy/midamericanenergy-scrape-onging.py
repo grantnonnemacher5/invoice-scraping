@@ -55,6 +55,8 @@ def run(playwright,user,passw):
         # Select the option
         dropdown.select_option(value=value)
 
+        print(f"Clicking option{value}")
+
         # Click the submit button
         with page.expect_navigation():
             page.click("input[type=submit]")

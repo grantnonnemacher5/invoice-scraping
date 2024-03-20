@@ -1,7 +1,7 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:dominionvirginiaPower');
 const browserHelperClass = require("../../helpers/browserHelper");
-
+const fs = require("fs")
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
@@ -67,7 +67,16 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(163, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts, acctNums} = await getAccounts(163, {EXCLUDED_USERNAMES});
+
+    const savedFiles = fs.readdirSync(`./pdfs/${vendor}`)
+    const savedAccounts = savedFiles.map(f => f.split("_")[1])
+    debug(    
+        "Missed accounts", 
+        acctNums.filter(
+            num => !savedAccounts.includes(num.replace(/ /ig, ""))
+        )
+    )
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -182,6 +191,7 @@ async function scrapePortfoliosAccounts(page) {
             debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: already selected portfolio...`);
         } else {
             debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: Clicking on portfolio...`);
+            await randomSleepDuration(debug)
             await page.click(dashboardSelectors.selectPortfoliosSelector);
             await page.waitForSelector(dashboardSelectors.selectPortfolioSelector, {visible: true});
             const portfolioItem = await browserHelper.getElementByTextContent(portfolio, dashboardSelectors.selectPortfolioSelector);

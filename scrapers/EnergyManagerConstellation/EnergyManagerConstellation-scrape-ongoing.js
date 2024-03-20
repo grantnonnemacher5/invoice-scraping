@@ -23,7 +23,7 @@ const customPuppeteerLaunchOptions = {
     __dontScrapeGasCompanies: false,
     defaultNavigationTimeout: 180 * 1000, // this website take long to load, at least when I use NordVPN
     defaultTimeout: 180 * 1000,
-    scraperId: 6
+    scraperId: 6,
 }
 
 let loginDetails = {
@@ -57,12 +57,6 @@ async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
     const {uniqueAccounts, acctNums} = await getAccounts(147, {EXCLUDED_USERNAMES});
 
-    /* const uniqueAccounts = [
-        {
-            online_access_username: '________',
-            online_access_password: '_________'
-        },
-    ]*/
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;

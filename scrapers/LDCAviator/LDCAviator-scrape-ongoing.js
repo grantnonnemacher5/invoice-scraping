@@ -32,9 +32,11 @@ async function main() {
 
 
     
-    
+    const companyNames = ["ColumbiaGasOhio", "ColumbiaGasPennsylvania", "ColumbiaGasVirginia", "ColumbiaGasMaryland"]
     for (let i in uniqueAccounts) {
-      await deleteFilesWithoutPrefix(browserHelper.__downloadPath, "Columbia")
+      for (let companyName of companyNames) {
+        await deleteFilesWithoutPrefix(`pdfs/${companyName}/`, "Columbia")
+      }
       await page.goto('https://www.ldcaviator.com/GTSBillViewer/Default.aspx')
       await page.waitForSelector("#MainContent_mInvoiceGroupTextBox")
         let account = uniqueAccounts[i]

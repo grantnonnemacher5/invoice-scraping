@@ -20,7 +20,7 @@ def run(playwright, user, passw):
 
     # Navigate to the login page
     page.goto('https://my.xcelenergy.com/MyAccount/XE_Login')
-    time.sleep(30)
+    time.sleep(10)
     page.wait_for_selector("#gigya-loginID-18682410354408050")
     # Fill in the username and password
     page.fill('#gigya-loginID-18682410354408050', user)
@@ -28,13 +28,13 @@ def run(playwright, user, passw):
 
     # Click the login button
     page.click('#gigya-login-form > div:nth-child(1) > div.gigya-composite-control.gigya-composite-control-submit.sign-in-btn > input')
-    time.sleep(5)
+    time.sleep(3)
     # Wait for navigation after the login (if necessary)
     page.wait_for_load_state('networkidle')
     page.goto('https://my.xcelenergy.com/MyAccount/s/profile/billing-accounts-view')
     page.wait_for_load_state('networkidle')
 
-    time.sleep(5)
+    time.sleep(3)
 
     page.wait_for_selector('table')
 
@@ -58,6 +58,8 @@ def run(playwright, user, passw):
                 time.sleep(10)
                 page.goto('https://my.xcelenergy.com/MyAccount/s/billing-and-payment')
                 time.sleep(15)
+                page.click("button[value='Statements']")
+                time.sleep(2)
 
                 tr_elements = page.query_selector_all('tr')
                 found = False
@@ -69,7 +71,9 @@ def run(playwright, user, passw):
 
                     # Check the inner text of each cell element
                     for cell in cell_elements:
-                        if 'Download PDF' in cell.inner_text():
+                        button_element = cell.query_selector("button[name='pdfLink']")
+                        print(button_element)
+                        if button_element:
                             print("'Download PDF' found!")
 
                             date_element = tr.query_selector('th[data-label="Date"] lightning-formatted-date-time')
@@ -95,7 +99,7 @@ def run(playwright, user, passw):
                                 new_path = os.path.join(download_path, new_filename)
                                 shutil.move(filepath, new_path)
                                 print(f"Download saved to: {new_path}")
-                                time.sleep(20)
+                                time.sleep(5)
                                 found = True
                                 print("Submit button clicked.")
                                 break

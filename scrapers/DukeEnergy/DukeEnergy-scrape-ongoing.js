@@ -145,16 +145,6 @@ const EXCLUDED_USERNAMES = ['********']
 // TODO refactor this and move it to scraperHelpers and pass it utility_company_id (116 in this case) but kept here only as we start
 async function getAccounts() {
 
-/*
-    return {
-        uniqueAccounts: [
-            {
-                online_access_username: '____',
-                online_access_password: '____'
-            },
-        ]
-    };
-*/
     const accounts = await db("utility_accounts")
         .where("delivery_method", "LIKE", "%online%")
         .whereIn("status", ["Active", "Onboarding"])

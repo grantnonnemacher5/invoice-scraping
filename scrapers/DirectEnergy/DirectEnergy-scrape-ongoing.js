@@ -96,7 +96,7 @@ async function scrapeGlobalAccount(page) {
     const profiles = await getProfilesFromPage(page);
 
     // loop over the profiles and scrape their accounts invoices
-    for (let i = 97; i < profiles.length; i++) {
+    for (let i = 0; i < profiles.length; i++) {
         await randomSleepDuration(debug);
         debug(`[${loginDetails.online_access_username}]: START scraping profile [${profiles[i].name}]: (${i + 1}/${profiles.length})`);
 

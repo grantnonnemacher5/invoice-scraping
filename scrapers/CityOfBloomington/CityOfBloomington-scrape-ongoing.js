@@ -85,7 +85,7 @@ async function main() {
             const acctNum = await page.$eval(".panel-open .col-xs-12.col-sm-8.col-md-9.ng-binding", el => el.innerText.match(/\((\d+)\)/)[0].replace(/[\(\)]/ig, ""))
             console.log("Clicking on the bill link")
             await page.click(`button[ng-click="gotoFirstStatementNumber('/Customer/Bills/Detail', account)"]`)
-            await sleep(10000)
+            await sleep(30000)
             console.log(invoiceDate)
             const newFileName = `pdfs/CityOfBloomington/CityOfBloomington_${acctNum || online_access_username}_${convertDateToYYYYMMDD(invoiceDate)}.pdf`
             try {

@@ -26,7 +26,7 @@ async function main() {
         let account = uniqueAccounts[i]
         let {online_access_username, online_access_password, acct_num} = account
         const baseError = {
-            utility_company_scraper_id: 44,
+            utility_company_scraper_id: 3,
             online_access_username,
         }
         
@@ -44,15 +44,16 @@ async function main() {
 
 
             const page = await browser.newPage();
-        
-        
+
+            page.setDefaultTimeout(120000)
+                
             await page.goto('https://www.atmosenergy.com/accountcenter/logon/login.html')
             await page.waitForSelector("#username")
 
 
             await page.type('#username', online_access_username); 
             await page.type('#password', online_access_password); 
-            const navigationPromise = page.waitForNavigation({timeout: 300000});
+            const navigationPromise = page.waitForNavigation();
 
             console.log("logging in...")
             await page.click('#authenticate_button_Login')

@@ -3,6 +3,7 @@ const debug = require('debug')('ep-scraper:pepco');
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
+const  fs = require("fs")
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
@@ -11,6 +12,7 @@ const {
     deleteFilesWithoutPrefix, waitUntilFilesExist, ensureFileIsSavedWithCorrectName, deleteFileIfExists
 } = require("../../helpers/scraperHelpers");
 const path = require("path");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -58,8 +60,18 @@ const EXCLUDED_WEBSITES = ['https://portal.capturis.com/web//cihtm/cih.htm']
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(140, {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES});
-    for (let account of uniqueAccounts.slice(7,8)) {
+    const {uniqueAccounts, acctNums} = await getAccounts(140, {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES});
+
+    const savedFiles = fs.readdirSync(`./pdfs/${vendor}`)
+    const savedAccounts = savedFiles.map(f => f.split("_")[1])
+    debug(    
+        "Missed accounts", 
+        acctNums.filter(
+            num => !savedAccounts.includes(num.replace(/ /ig, ""))
+        )
+    )
+    debug("Expected accounts", acctNums)
+    for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -67,6 +79,19 @@ async function main() {
         try {
             await openLoginPage();
             await browserHelper.logIn(loginDetails);
+
+            // destroy chatbot if present
+            browserHelper.page.on('domcontentloaded', async () => {
+                await page.evaluate(() => {
+                    // Select the element with the class '.oda-chat-widget'
+                    const chatWidget = document.querySelector('.oda-chat-widget');
+                    // If the element exists, set its display property to 'none'
+                    if (chatWidget) {
+                    chatWidget.style.display = 'none';
+                    }
+                });
+            });
+
             await scrapeGlobalAccount(browserHelper.page);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
@@ -80,6 +105,10 @@ async function main() {
 
 async function scrapeGlobalAccount(page) {
 
+    const baseError = {
+        utility_company_scraper_id: 19,
+        online_access_username: loginDetails.online_access_username,
+    }
     debug(`[${loginDetails.online_access_username}] getting accounts numbers to scrape...`);
 
     const accountsToScrape = await getAccountsNumbersToScrape(page);
@@ -98,12 +127,18 @@ async function scrapeGlobalAccount(page) {
             debug(`[${loginDetails.online_access_username}] (${i + 1}/${accountsToScrape.length}) scraping account [${accountsToScrape[i].accountNumber}]... account not found. skipping...`);
             continue;
         }
+        try {
+            debug(`[${loginDetails.online_access_username}] (${i + 1}/${accountsToScrape.length}) scraping account [${accountsToScrape[i].accountNumber}]... account found. scraping it...`);
+            await openAccountBillsDetailsPage(page, accountsToScrape[i].accountNumber);
+    
+            await downloadBill(page, accountsToScrape[i].accountNumber);
+            debug(`[${loginDetails.online_access_username}] (${i + 1}/${accountsToScrape.length}) scraping account [${accountsToScrape[i].accountNumber}]... DONE`);
 
-        debug(`[${loginDetails.online_access_username}] (${i + 1}/${accountsToScrape.length}) scraping account [${accountsToScrape[i].accountNumber}]... account found. scraping it...`);
-        await openAccountBillsDetailsPage(page, accountsToScrape[i].accountNumber);
-
-        await downloadBill(page, accountsToScrape[i].accountNumber);
-        debug(`[${loginDetails.online_access_username}] (${i + 1}/${accountsToScrape.length}) scraping account [${accountsToScrape[i].accountNumber}]... DONE`);
+        } catch(e) {
+            debug(`[${loginDetails.online_access_username}] ERROR: error scraping account [${accountsToScrape[i].accountNumber}]`)
+           await savePuppeteerError(baseError, e)
+           await page.goto(dashboardSelectors.selectAccountUrl, {waitUntil: 'networkidle0'});
+        }
     }
 }
 

@@ -53,13 +53,13 @@ class BrowserHelper {
         this.__screenshotDir = launchOptions.__screenshotDir
         this.page = null;
 
-        // setTimeout(_ => this.updateScreenshot(), 20000)
+        setTimeout(_ => this.updateScreenshot(), 20000)
     }
     
     async updateScreenshot() {
         try {
 
-            if (this.page && this.screenshotDir) {
+            if (this.page && this.__screenshotDir) {
                 const clip = { x: 0, y: 0, width: 1280, height: 2400 }
                 const buffer = await this.page.screenshot({ fullPage: false, clip });
                 if (this.screenshotLog.length > 10) this.screenshotLog.shift()

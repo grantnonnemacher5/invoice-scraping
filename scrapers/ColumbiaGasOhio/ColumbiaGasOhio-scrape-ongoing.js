@@ -12,6 +12,7 @@ const {
     deleteFileIfExists,
     getAccounts
 } = require("../../helpers/scraperHelpers");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -49,12 +50,18 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
 const EXCLUDED_USERNAMES = ['********']
 
+const filterCb = acc => !acc.online_access_url.includes("ldcaviator")
+
 async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(471, {EXCLUDED_USERNAMES});
-    for (let account of uniqueAccounts) {
+    const {uniqueAccounts} = await getAccounts(471, {EXCLUDED_USERNAMES, filterCb});
+    for (let account of uniqueAccounts) { // todo - filter out ldcaviator accounts
+        const baseError = {
+            utility_company_scraper_id: 31, // no saved scraper
+            online_access_username: account.online_access_username,
+        }
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -64,6 +71,7 @@ async function main() {
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
+            await savePuppeteerError(baseError, err)
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);

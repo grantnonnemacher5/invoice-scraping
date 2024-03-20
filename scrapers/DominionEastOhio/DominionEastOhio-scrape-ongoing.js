@@ -61,7 +61,7 @@ async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
     
     const {uniqueAccounts} = await getAccounts(38, {EXCLUDED_USERNAMES});
-    await sleep(300000)
+    // await sleep(300000)
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;

@@ -28,13 +28,13 @@ async function randomSleepDuration(debug, min = 1, max = 5) {
     await sleep(sleepDuration * 1000);
 }
 
-async function ensureFolderExists(folder) {
+async function ensureFolderExists(folder, role="pdfs") {
     try {
-        await fsPromise.access(path.join('pdfs', folder));
+        await fsPromise.access(path.join(role, folder));
     } catch (error) {
-        await fsPromise.mkdir(path.join('pdfs', folder), {recursive: true});
+        await fsPromise.mkdir(path.join(role, folder), {recursive: true});
     }
-    return path.join(path.join(getAppRootDir(), 'pdfs', folder))
+    return path.join(path.join(getAppRootDir(), role, folder))
 }
 
 function getCompanyNameFromFile(filename) {
@@ -124,17 +124,7 @@ async function getFileNameMatchingRegex(directoryPath, regex) {
 }
 
 async function getAccounts(utility_company_id, options = {}) {
-
-/*
-   return {
-        uniqueAccounts: [
-            {
-                "online_access_username": "____",
-                "online_access_password": "____",
-            }
-        ]
-    }
-*/
+    const {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES, filterCb} = options;
     const accounts = await db("utility_account_meters as uam")
         .join("utility_accounts as ua", "uam.utility_account_id", "ua.id")
         .where("delivery_method", "LIKE", "%online%")
@@ -143,10 +133,14 @@ async function getAccounts(utility_company_id, options = {}) {
         .andWhere("uam.billing_status", "!=", "Login Issue")
         .andWhere("uam.billing_status", "!=", "Account Update")
         .select("online_access_username", "online_access_password", "online_access_url", "acct_num")
-    const acctNums = accounts.map(a => a.acct_num)
+    const acctNums = accounts
+            .filter( a => !(EXCLUDED_WEBSITES || []).includes(a.online_access_url))
+            .filter( a => !(EXCLUDED_USERNAMES || []).includes(a.online_access_username))
+            .map(a => a.acct_num)
     let uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password", "online_access_url"]).filter(a => a.online_access_username)
-    if (options.EXCLUDED_WEBSITES) uniqueAccounts = uniqueAccounts.filter( a => !options.EXCLUDED_WEBSITES.includes(a.online_access_url)) // Sometimes we get bills from a third-party distributor, like Capterris
-    if (options.EXCLUDED_USERNAMES) uniqueAccounts = uniqueAccounts.filter( a => !options.EXCLUDED_USERNAMES.includes(a.online_access_username)) // Sometimes we have bogus usernames like '*******' in the db. Not sure why
+    if (filterCb) uniqueAccounts = uniqueAccounts.filter(filterCb)
+    if (EXCLUDED_WEBSITES) uniqueAccounts = uniqueAccounts.filter( a => !EXCLUDED_WEBSITES.includes(a.online_access_url)) // Sometimes we get bills from a third-party distributor, like Capterris
+    if (EXCLUDED_USERNAMES) uniqueAccounts = uniqueAccounts.filter( a => !EXCLUDED_USERNAMES.includes(a.online_access_username)) // Sometimes we have bogus usernames like '*******' in the db. Not sure why
     debug(uniqueAccounts);
     return {uniqueAccounts, acctNums};
 }

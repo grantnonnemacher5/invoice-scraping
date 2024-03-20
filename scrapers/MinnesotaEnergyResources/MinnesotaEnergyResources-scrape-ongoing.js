@@ -14,6 +14,7 @@ const {
     deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
+const { random } = require("lodash");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -84,15 +85,21 @@ async function main() {
 }
 
 async function scrapeGlobalAccount(page) {
+    await randomSleepDuration(debug, 5,10)
 
+    console.log("getting total pages...")
+    dashboardSelectors.totalPagesCount = await getTotalPagesCount(page);
+    console.log("total pages count", dashboardSelectors.totalPagesCount)
     debug(`[${loginDetails.online_access_username}]: Selecting 50 accounts per page... (to minimize back & fourth navigation)`);
     await Promise.all([
         page.select(dashboardSelectors.itemsPerPageSelectSelector, '50'),
         page.waitForNavigation({waitUntil: 'networkidle0'})
     ]);
 
-    dashboardSelectors.totalPagesCount = await getTotalPagesCount(page);
 
+    
+
+    
     await randomSleepDuration(debug);
 
     debug(`[${loginDetails.online_access_username}][page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: START]`);

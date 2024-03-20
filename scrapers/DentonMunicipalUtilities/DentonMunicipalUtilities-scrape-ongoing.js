@@ -76,7 +76,7 @@ async function main() {
         })
 
         // Get all the rows
-        const pageIndex = [null, 3,4,5,6,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5]
+        const pageIndex = [null, 3,4,5,6,5,5,5,5,5]//,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5]
         for (let i of pageIndex) {
           if (i) {
             await page.click(`.paginate_button[data-dt-idx="${i}"]`)
