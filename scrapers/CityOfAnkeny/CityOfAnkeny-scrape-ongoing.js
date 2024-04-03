@@ -73,7 +73,7 @@ async function main() {
             await browserHelper.logIn(loginDetails);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
-            await savePuppeteerError(baseError, err)
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
             if (err.message.includes("complete the checkbox challenge")) {
                 debug("Recaptcha error, skipping account: (", loginDetails.online_access_username, "). Please enable recaptcha solver!");
             } else {

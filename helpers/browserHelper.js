@@ -33,6 +33,7 @@ class BrowserHelper {
                 return objValue.concat(srcValue);
             }
         });
+
         this.__debug = launchOptions.__debug || console.log
         this.__enablePageDebugging = launchOptions.__enablePageDebugging;
         this.__requiresRecaptchaSolver = launchOptions.__requiresRecaptchaSolver;
@@ -52,7 +53,6 @@ class BrowserHelper {
         this.__postSubmitWaitOptions = launchOptions.__postSubmitWaitOptions || {waitUntil: 'networkidle0'};
         this.__clickUsingEvaluate = launchOptions.__clickUsingEvaluate;
         this.screenshotLog = []
-        this.__screenshotDir = launchOptions.__screenshotDir
         this.page = null;
 
         setTimeout(_ => this.updateScreenshot(), 20000)
@@ -60,14 +60,11 @@ class BrowserHelper {
 
     async updateScreenshot() {
         try {
-
-            if (this.page && this.__screenshotDir) {
+            if (this.page) {
                 const clip = { x: 0, y: 0, width: 1280, height: 2400 }
                 const buffer = await this.page.screenshot({ fullPage: false, clip });
                 if (this.screenshotLog.length > 10) this.screenshotLog.shift()
                 this.screenshotLog.push(buffer)
-                const filepath = path.join(this.__screenshotDir, `${Date.now()}.png`)
-                fs.writeFileSync(filepath, buffer)
             }
         } catch(e) {
             this.__debug("Failed to save screenshot", e)
@@ -276,6 +273,10 @@ class BrowserHelper {
             badSecurityQuestionElement = loginDetails.badSecurityQuestionSelector ? await page.$(loginDetails.badSecurityQuestionSelector) : null;
             badCredentialsElement = loginDetails.badCredentialsSelector ? await page.$(loginDetails.badCredentialsSelector) : null;
             twoFAElement = loginDetails.twoFASelector ? await page.$(loginDetails.twoFASelector) : null;
+            
+            // await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
+            // await page.type(loginDetails.securityQuestionSelector, "Olive")
+            // await this.submitFormPromise(loginButtonSelector);
         }
         if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
             const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
