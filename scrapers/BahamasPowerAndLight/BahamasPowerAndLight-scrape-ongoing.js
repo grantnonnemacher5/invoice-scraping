@@ -68,7 +68,7 @@ async function main() {
             await scrapeGlobalAccount(account);
         } catch (err) {
             debug(err)
-            await savePuppeteerError(baseError, err)
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
             if (await browserHelper.page.$('.cf-error-footer')) {
                 debug("Error scrapping account: (", loginDetails.online_access_username, ") blocked by Cloudflare ! :-(");
             } else {

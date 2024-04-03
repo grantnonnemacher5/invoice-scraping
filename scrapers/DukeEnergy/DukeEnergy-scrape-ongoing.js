@@ -129,7 +129,7 @@ async function main() {
     
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
-            await savePuppeteerError(baseError, err)
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);

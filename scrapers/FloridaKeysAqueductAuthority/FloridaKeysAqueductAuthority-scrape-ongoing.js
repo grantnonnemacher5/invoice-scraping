@@ -64,7 +64,7 @@ async function main() {
             await browserHelper.logIn(loginDetails);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
-            await savePuppeteerError(baseError, err)
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
         }
         await browserHelper.closeCurrentContext();

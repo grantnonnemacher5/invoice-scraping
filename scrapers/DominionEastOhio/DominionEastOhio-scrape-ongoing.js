@@ -17,12 +17,14 @@ const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
 
+
 const customPuppeteerLaunchOptions = {
     __debug: debug,
     __clickUsingEvaluate: true,
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
-    scraperId: 13
+    scraperId: 13,
+    headless: true
 }
 
 let loginDetails = {
@@ -31,6 +33,7 @@ let loginDetails = {
     passwordSelector: "input[name='PASSWORD']",
     loginButtonSelector: 'button#btnSubmit',
     loginSuccessSelector: 'a[href*="/signout"]',
+    securityQuestionSelector: "#securityQuestion #answer",
     badCredentialsSelector: "#errorDiv p:nth-child(2), div.row.errorMessage p",
     online_access_username: '$$____________$$',
     online_access_password: '$$____________$$',
@@ -39,6 +42,26 @@ let loginDetails = {
 const dashboardSelectors = {
     accountsListSelector: '#ddlAccountDropdownList',
     viewBillSelector: 'a[href*="/Ebill/ViewBill?"]'
+}
+
+async function isElementClickable(page, selector) {
+    const isVisible = await page.evaluate(selector => {
+        const e = document.querySelector(selector);
+        if (!e) return false;
+        const style = window.getComputedStyle(e);
+        return style && style.display !== 'none' && style.visibility !== 'hidden' && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
+    }, selector);
+
+    if (!isVisible) return false;
+
+    const isNotDisabled = await page.evaluate(selector => {
+        const e = document.querySelector(selector);
+        return e && !e.disabled;
+    }, selector);
+
+    if (!isNotDisabled) return false;
+
+    return true;
 }
 
 async function confirmEmailIfNeeded(page) {
@@ -52,6 +75,18 @@ async function confirmEmailIfNeeded(page) {
         await randomSleepDuration(debug, 2,5)
     }
 }
+
+async function dismissEbillPopupIfNeeded(page) {
+    const noThanksSelector = "#eBillNoThanksbtn"
+    const noThanksButton = await page.$(noThanksSelector)
+    if (noThanksButton && (await isElementClickable(page, noThanksSelector))) {
+        debug("Dismissing Ebill Popup")
+        const navigationPromise = page.waitForNavigation()
+        await noThanksButton.click()
+        await navigationPromise;
+        await randomSleepDuration(debug, 2,5)
+    }
+}
     
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
@@ -59,10 +94,11 @@ const EXCLUDED_USERNAMES = ['********']
 
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
-    
-    const {uniqueAccounts} = await getAccounts(38, {EXCLUDED_USERNAMES});
-    // await sleep(300000)
-    for (let account of uniqueAccounts) {
+    browserHelper.__screenshotDir = await ensureFolderExists(vendor, "logs")
+    await ensureFolderExists(vendor)
+    const {uniqueAccounts, acctNums} = await getAccounts(38, {EXCLUDED_USERNAMES});
+
+    for (let account of uniqueAccounts.slice(-7,-6)) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -75,13 +111,15 @@ async function main() {
             await confirmEmailIfNeeded(browserHelper.page)
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
-            await savePuppeteerError(baseError, err)
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
+            browserHelper.screenshotLog = []
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
-        debug("Doing long sleep...")
-        await sleep(600000)
+        debug("Doing long sleep... Starting at", new Date().toLocaleString())
+        // await sleep(900000)
+        await sleep(5000)
     }
 
     await browserHelper.closeBrowser();
@@ -139,6 +177,7 @@ async function scrapeAccount(page, account) {
     });
 
     debug(`[${account.name}]: Found a downloadable invoice for account!`);
+    await dismissEbillPopupIfNeeded(page)
     await browserHelper.elementClickUsingEvaluate(dashboardSelectors.viewBillSelector);
     debug(`[${account.name}]: Clicked on the invoice's download button...`);
 
@@ -153,6 +192,7 @@ async function scrapeAccount(page, account) {
     }
     if (!invoiceFileNameFromServer) {
         debug(`[${account.name}]: could not parse the invoice's file name!`);
+        debug("contentDispositionheader", contentDispositionHeader)
         return;
     }
     const invoiceDate = getInvoiceDateFromFileName(invoiceFileNameFromServer);

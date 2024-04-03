@@ -12,7 +12,7 @@ function saveError(error, e={}, type="puppeteer") {
   error.error = e.message + "\n" + (e.stack || "")
   console.log("Saving error log...", error)
   return axios.post(
-    "https://live.energyprint.com/v1/admin/scraper_error_logs", 
+    `${process.env.API_BASE_URL}/admin/scraper_error_logs`, 
     error,
     {headers: {"Authorization": jwt}}
   )

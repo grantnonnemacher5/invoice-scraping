@@ -77,7 +77,7 @@ async function main() {
             num => !savedAccounts.includes(num.replace(/ /ig, ""))
         )
     )
-    for (let account of uniqueAccounts) {
+    for (let account of uniqueAccounts.slice(1)) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         const baseError = {
@@ -88,10 +88,10 @@ async function main() {
 
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, loginDetails);
+            await scrapeGlobalAccount(browserHelper.page, acctNums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
-            await savePuppeteerError(baseError, err)
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -102,14 +102,15 @@ async function main() {
     process.exit();
 }
 
-async function scrapeGlobalAccount(page) {
+async function scrapeGlobalAccount(page, acctNums) {
 
     const accountsNumbers = await getAccountsFromDiv(page);
     if (!accountsNumbers) {
-        return await scrapePortfoliosAccounts(page);
+        return await scrapePortfoliosAccounts(page, acctNums);
     }
     debug(`[${loginDetails.online_access_username}]: (Hidden portfolio) found ${accountsNumbers.length} accounts... `, JSON.stringify(accountsNumbers));
-    for (let accountNumber of accountsNumbers) {
+    const accountNumbersToScrape = accountsNumbers.filter(an => acctNums.includes(an))
+    for (let accountNumber of accountNumbersToScrape) {
         await scrapeAccount(page, accountNumber);
     }
 }
@@ -147,7 +148,7 @@ async function scrapeAccount(page, accountNumber) {
 
 }
 
-async function scrapePortfoliosAccounts(page) {
+async function scrapePortfoliosAccounts(page, acctNums) {
 
     debug(`[${loginDetails.online_access_username}]: looking for portfolios...`);
     await page.waitForSelector(dashboardSelectors.accountsLoadingSelector, {hidden: true});
@@ -205,7 +206,7 @@ async function scrapePortfoliosAccounts(page) {
 
         debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: Portfolio selected...`);
 
-        await scrapePortfolioAccounts(page, portfolio);
+        await scrapePortfolioAccounts(page, portfolio, acctNums);
     }
 }
 
@@ -252,32 +253,38 @@ async function waitForBillsToDisplay(page, portfolio, response) {
     }
 }
 
-async function scrapePortfolioAccounts(page, portfolio) {
+async function scrapePortfolioAccounts(page, portfolio, acctNums) {
 
     debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: parsing accounts bills...`);
     const invoicesRows = await page.$$('tbody > div');
+    let found;
     for (let i = 0; i < invoicesRows.length; i++) {
-        if (i) {
+        if (i && found) {
             debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: closing previous row...`);
             await invoicesRows[i - 1].click(); // click on the previous one to close it (without this, the next row will not be clickable)
             await page.waitForSelector(`tbody > div:nth-child(${i - 1}) .MuiListItem-gutters`, {hidden: true});
-            await randomSleepDuration(debug);
+            await randomSleepDuration(debug,1,2);
         }
         if (dashboardSelectors.maxPortfolioInvoicesToDownload && i >= dashboardSelectors.maxPortfolioInvoicesToDownload) {
             debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: reached max bills to download...`);
             break;
         }
         const accountNumber = await page.$eval(`tbody > div:nth-child(${i + 1}) ${dashboardSelectors.invoiceAccountNumberSelector}`, el => el.textContent?.trim());
-        debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: Clicking on account ${accountNumber}...`);
-        await randomSleepDuration(debug);
-        const [, response] = await Promise.all([
-            invoicesRows[i].click(),
-            page.waitForResponse(response => response.url().includes(dashboardSelectors.billDetailsApiPath) && response.request().method() === 'GET' && response.status() === 200),
-        ]);
-        await randomSleepDuration(debug);
-        await downloadPDF(page, response, accountNumber, `tbody > div:nth-child(${i + 1}) ${dashboardSelectors.downloadPDFSelector}`);
+        if (acctNums.includes(accountNumber)) {
+            debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: Clicking on account ${accountNumber}...`);
+            await randomSleepDuration(debug,1,2);
+            const [, response] = await Promise.all([
+                invoicesRows[i].click(),
+                page.waitForResponse(response => response.url().includes(dashboardSelectors.billDetailsApiPath) && response.request().method() === 'GET' && response.status() === 200),
+            ]);
+            await randomSleepDuration(debug,1,2);
+            await downloadPDF(page, response, accountNumber, `tbody > div:nth-child(${i + 1}) ${dashboardSelectors.downloadPDFSelector}`);
+            found = true
+        } else {
+            found = false;
+        }
     }
-    await randomSleepDuration(debug);
+    await randomSleepDuration(debug,1,2);
     debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: finished parsing portfolio accounts bills...`);
 
 }

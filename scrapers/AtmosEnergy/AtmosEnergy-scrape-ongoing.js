@@ -19,7 +19,7 @@ async function main() {
 
     const {uniqueAccounts, acctNums} = await getAccounts(44)
     
-    console.log(uniqueAccounts)
+    console.log(acctNums)
     
     for (let i in uniqueAccounts) {
         await deleteFileIfExists("pdfs/my.pdf")
@@ -70,6 +70,8 @@ async function main() {
                 await saveLoginError(baseError, e)
             }
 
+            accountLinks = accountLinks.filter(link => acctNums.find(num => link.includes(num)))
+
             console.log(accountLinks)
 
             if (!accountLinks.length) {
@@ -83,6 +85,7 @@ async function main() {
                 const params = new URLSearchParams(new URL(accountLink).search);
                 const acctNum = params.get('accountNumber');
 
+                console.log("Navigating to account page: ", acctNum)
                 let accountNavigationPromise = page.waitForNavigation({timeout: 300000});
                 await page.goto(accountLink)
                 await accountNavigationPromise;
@@ -91,9 +94,10 @@ async function main() {
                 await billNavigationPromise;
                 
                 const pdfLinks = await page.$$(".viewPdf a");
-                
                 if (acctNums.includes(acctNum) || !acctNum) {
+                    console.log("Looking for bill ", acctNum)
                     if (pdfLinks[0]) {
+                        console.log("Bill link found, downloading bill... ", acctNum)
                         const dueDate = await page.evaluate(() => {
                             const aTag = document.querySelector('.viewPdf a');
                             if (aTag) {

@@ -46,7 +46,7 @@ async function main() {
             await scrapeGlobalAccount(apiDetails);
         } catch (err) {
             debug("Error scrapping account: (", apiDetails.online_access_username, ")", err);
-            await savePuppeteerError(baseError, err)
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
             await randomSleepDuration(debug, 120, 180);
         }
         debug(`END: ===================================== ${vendor} | ${apiDetails.online_access_username} ======================================================`);
