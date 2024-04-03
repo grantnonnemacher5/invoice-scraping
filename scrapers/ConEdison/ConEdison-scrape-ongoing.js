@@ -22,7 +22,10 @@ const customPuppeteerLaunchOptions = {
     __postSubmitWaitOptions: 30 * 1000,
     defaultNavigationTimeout: 60 * 1000,
     defaultTimeout: 60 * 1000,
-    scraperId: 20 //TODO: Update this
+    scraperId: 7,
+    headless: false,
+    userDataDir: `${process.cwd()}\\chrome-data-dir`,
+    args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
 }
 
 let loginDetails = {
@@ -39,7 +42,7 @@ let loginDetails = {
     invalidFormDataEntered: "#form-login-email-error",
     online_access_username: '$$____________$$',
     online_access_password: '$$____________$$',
-    online_access_security_question_answer: null,
+    online_access_security_question_answer: "Olive",
 };
 
 const dashboardSelectors = {
@@ -58,10 +61,11 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts();
+    const {uniqueAccounts, acctNums} = await getAccounts(62);
+    console.log("acctNums", acctNums)
     for (let account of uniqueAccounts) {
         const baseError = {
-            utility_company_scraper_id: 20, //TODO: Update this
+            utility_company_scraper_id: 7, //TODO: Update this
             online_access_username: account.online_access_username
         }
         loginDetails.online_access_username = account.online_access_username;
@@ -71,7 +75,7 @@ async function main() {
 
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, loginDetails);
+            await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
             await savePuppeteerError(baseError, err)
@@ -85,11 +89,13 @@ async function main() {
     process.exit();
 }
 
-async function scrapeGlobalAccount(page) {
+async function scrapeGlobalAccount(page, loginDetails, acctNums) {
 
     await page.goto(dashboardSelectors.accountsPageSelector, {waitUntil: 'networkidle0'});
-    const accounts = await getAccountsFromPage(page);
+    let accounts = await getAccountsFromPage(page);
     debug("Accounts found: (", accounts, ')', JSON.stringify(accounts));
+    accounts = accounts.filter(a => acctNums.map(num => num.replace(/[^\d]/g, "").includes(a.accountNumber)) )
+    debug("Accounts filtered: (", accounts, ")", JSON.stringify(accounts))
     for (let i = 0; i < accounts.length; i++) {
         const account = accounts[i];
         debug(`[${account.accountNumber}][${i + 1}/${accounts.length}] Scraping account...`);
@@ -114,35 +120,35 @@ async function getAccountsFromPage(page) {
 }
 
 async function scrapeAccount(page, accountNumber) {
-
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
-
     debug(`[${accountNumber}] getting invoice date...`);
     const invoiceDate = await page.evaluate((currentBillSelector) => {
         return document.querySelector(currentBillSelector).getAttribute('data-bill-date').replace(/-/g, '');
     }, dashboardSelectors.currentBillSelector)
-
+    
     debug(`[${accountNumber}] Clicking view bill...`);
     const downloadBillAnchor = await page.$(dashboardSelectors.viewBillPdfLinkSelector);
 
     downloadBillAnchor.click();
-
+    
     debug(`[${accountNumber}] Clicked viewBillAnchor`);
-
-    debug(`[${accountNumber}] invoice Downloaded...`);
-
-    const targetFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
-
+    
     // wait for the file to be downloaded
     await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileRegex]);
-
+    
+    debug(`[${accountNumber}] invoice Downloaded...`);
+    
+    const targetFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
+    
     // get the file matching above regex
     const downloadedFileName = await getFileNameMatchingRegex(browserHelper.__downloadPath, dashboardSelectors.downloadedFileRegex);
-
+    if (downloadedFileName) {
+        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, downloadedFileName);
+    }
     // rename the file
-    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, downloadedFileName);
-
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
+    debug(`[${accountNumber}] invoice Renamed...`);
+    await randomSleepDuration(debug,2,3)
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
+    debug(`[${accountNumber}] cleaning up...`);
 }
 
 main()
