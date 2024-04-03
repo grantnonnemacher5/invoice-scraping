@@ -152,6 +152,22 @@ async function getAccounts(utility_company_id, options = {}) {
     return {uniqueAccounts, acctNums};
 }
 
+async function askQuestion(question) {
+    const readline = require('readline');
+
+    const rl = readline.createInterface({
+        input: process.stdin,
+        output: process.stdout
+    });
+
+    return new Promise((resolve) => {
+        rl.question(question + "\n", (answer) => {
+            rl.close();
+            resolve(answer);
+        });
+    });
+}
+
 module.exports = {
     sleep,
     randomSleepDuration,
@@ -165,5 +181,6 @@ module.exports = {
     deleteFilesWithoutPrefix,
     getAccounts,
     getFileNameMatchingRegex,
-    filesExist
+    filesExist,
+    askQuestion
 }

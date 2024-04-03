@@ -3,7 +3,8 @@ const _ = require('lodash');
 const {
     randomSleepDuration,
     ensureFileIsSavedWithCorrectName,
-    waitUntilFilesExist
+    waitUntilFilesExist,
+    askQuestion
 } = require("../helpers/scraperHelpers");
 const {saveLoginError} = require("../helpers/errorHelpers")
 const usersAgents = require("../data/userAgents");
@@ -40,6 +41,7 @@ class BrowserHelper {
         this.__isRecaptchaSolverEnabled = false;
         this.__isPuppeteerExtraEnabled = false;
         this.__isStealthEnabled = false;
+        this.__waitForSelectorVisible = launchOptions.hasOwnProperty('__waitForSelectorVisible') ? launchOptions.__waitForSelectorVisible : true;
         this.__customUserAgent = launchOptions.__customUserAgent;
         this.__useDefaultUserAgent = launchOptions.__useDefaultUserAgent;
         this.__downloadPath = launchOptions.__downloadPath;
@@ -55,7 +57,7 @@ class BrowserHelper {
 
         setTimeout(_ => this.updateScreenshot(), 20000)
     }
-    
+
     async updateScreenshot() {
         try {
             if (this.page) {
@@ -255,27 +257,41 @@ class BrowserHelper {
                 loginDetails.loginSuccessSelector,
                 loginDetails.securityQuestionSelector,
                 loginDetails.twoFASelector
-            ].filter((e) => !!e).join(), {visible: true, timeout: this.defaultNavigationTimeout});
+            ].filter((e) => !!e).join(), {visible: this.__waitForSelectorVisible, timeout: this.defaultNavigationTimeout});
 
-        const badCredentialsElement = loginDetails.badCredentialsSelector ? await page.$(loginDetails.badCredentialsSelector) : null;
-        const successfulLoginElement = loginDetails.loginSuccessSelector ? await page.$(loginDetails.loginSuccessSelector) : null;
+        let badCredentialsElement = loginDetails.badCredentialsSelector ? await page.$(loginDetails.badCredentialsSelector) : null;
+        let successfulLoginElement = loginDetails.loginSuccessSelector ? await page.$(loginDetails.loginSuccessSelector) : null;
+        let badSecurityQuestionElement = loginDetails.badSecurityQuestionSelector ? await page.$(loginDetails.badSecurityQuestionSelector) : null;
         const securityQuestionElement = loginDetails.securityQuestionSelector ? await page.$(loginDetails.securityQuestionSelector) : null;
-        const twoFAElement = loginDetails.twoFASelector ? await page.$(loginDetails.twoFASelector) : null;
+        let twoFAElement = loginDetails.twoFASelector ? await page.$(loginDetails.twoFASelector) : null;
 
-        // element might exist in the page but it's invisible so we must double-check that
         if (securityQuestionElement !== null && (await this.isElementIsVisible(securityQuestionElement))) {
+
+            await this.handleSecurityQuestion(securityQuestionElement, loginDetails);
+
+            successfulLoginElement = loginDetails.loginSuccessSelector ? await page.$(loginDetails.loginSuccessSelector) : null;
+            badSecurityQuestionElement = loginDetails.badSecurityQuestionSelector ? await page.$(loginDetails.badSecurityQuestionSelector) : null;
+            badCredentialsElement = loginDetails.badCredentialsSelector ? await page.$(loginDetails.badCredentialsSelector) : null;
+            twoFAElement = loginDetails.twoFASelector ? await page.$(loginDetails.twoFASelector) : null;
             
-            await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
-            await page.type(loginDetails.securityQuestionSelector, "Olive")
-            await this.submitFormPromise(loginButtonSelector);
-            // throw new Error("Security question | " + securityQuestion);
-            // Type "Olive", re-enter username, pw, resubmit
+            // await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
+            // await page.type(loginDetails.securityQuestionSelector, "Olive")
+            // await this.submitFormPromise(loginButtonSelector);
         }
         if (badCredentialsElement !== null && (await this.isElementIsVisible(badCredentialsElement))) {
             const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
 
             await saveLoginError( {...this.baseError, online_access_username: loginDetails.online_access_username}, {message: errorMessage})
             throw new Error("Bad credentials | " + errorMessage);
+        }
+
+        if (badSecurityQuestionElement !== null && (await this.isElementIsVisible(badSecurityQuestionElement))) {
+            const errorMessage = await badSecurityQuestionElement.evaluate(element => element.textContent);
+            await saveLoginError({
+                ...this.baseError,
+                online_access_username: loginDetails.online_access_username
+            }, {message: errorMessage})
+            throw new Error("Bad SecurityQuestionAnswer | " + errorMessage);
         }
 
         if (successfulLoginElement !== null && (await this.isElementIsVisible(successfulLoginElement))) {
@@ -287,6 +303,27 @@ class BrowserHelper {
             throw new Error("Two factor |" + errorMessage);
         }
         throw new Error("Unknown error logging in");
+    }
+
+    async handleSecurityQuestion(securityQuestionElement, loginDetails) {
+
+        const securityQuestion = await securityQuestionElement.evaluate(element => element.textContent);
+        const question = securityQuestion.trim();
+        this.__debug("Security question found:", question);
+
+        let answer;
+        if (loginDetails.online_access_security_question_answer) {
+            answer = loginDetails.online_access_security_question_answer;
+        } else {
+            answer = await askQuestion(question);
+        }
+
+        await this.page.type(loginDetails.securityQuestionAnswerSelector, answer, {delay: 100});
+        await this.page.click(loginDetails.securityQuestionSubmitSelector);
+        await this.page.waitForSelector([loginDetails.loginSuccessSelector, loginDetails.badSecurityQuestionSelector].join(), {
+            visible: true,
+            timeout: this.defaultNavigationTimeout
+        })
     }
 
     async isElementIsVisible(element, page) {
