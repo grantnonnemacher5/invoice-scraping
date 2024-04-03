@@ -318,7 +318,7 @@ class BrowserHelper {
             answer = await askQuestion(question);
         }
 
-        await this.page.type(loginDetails.securityQuestionAnswerSelector, answer, {delay: 100});
+        await this.page.type(loginDetails.securityQuestionAnswerSelector, answer, {delay: 10});
         await this.page.click(loginDetails.securityQuestionSubmitSelector);
         await this.page.waitForSelector([loginDetails.loginSuccessSelector, loginDetails.badSecurityQuestionSelector].join(), {
             visible: true,
