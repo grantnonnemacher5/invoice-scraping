@@ -11,7 +11,8 @@ const {
     waitUntilFilesExist,
     ensureFileIsSavedWithCorrectName,
     deleteFileIfExists,
-    getAccounts
+    getAccounts,
+    deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
 
@@ -66,7 +67,7 @@ async function main() {
             await browserHelper.logIn(loginDetails);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
-            await savePuppeteerError(baseError, err)
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
         }
         await browserHelper.closeCurrentContext();
@@ -113,6 +114,7 @@ async function scrapeGlobalAccount(page, account) {
 
 async function scrapeAccount(page, account) {
     await deleteFileIfExists(path.join(browserHelper.__downloadPath, "UtilityBill.pdf"));
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     await browserHelper.elementClickUsingEvaluate(dashboardSelectors.accountsSelectionDiv);
     await randomSleepDuration(debug);
 
@@ -149,7 +151,7 @@ async function formatInvoiceDate(invoiceDate) {
 async function getMostRecentInvoiceFromInvoicesHistoryPage(page, account) {
 
     let invoiceFileNameFromServer;
-
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     debug(`[${account.AccountNumber}]: locating the most recent invoice...`);
     // locate the most recent invoice from the table
     const trBill = await browserHelper.getElementByTextContent('Bill', dashboardSelectors.transactionsTrSelector);
@@ -186,6 +188,8 @@ async function getMostRecentInvoiceFromInvoicesHistoryPage(page, account) {
 
     // download the pdf
     billHref = dashboardSelectors.pdfLink.replace('___BILL_ID___', billId);
+
+
     try {
         debug(`[${account.AccountNumber}]: Downloading the pdf..`, billHref);
         const [, response] = await Promise.all([
@@ -209,7 +213,7 @@ async function getMostRecentInvoiceFromInvoicesHistoryPage(page, account) {
     }
 
     debug(`[${account.AccountNumber}]: INFO | billFileName, ${targetBillFileName} | invoiceFileNameFromServer ${invoiceFileNameFromServer}`);
-
+    
     await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, invoiceFileNameFromServer]);
     await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
     await deleteFileIfExists(path.join(browserHelper.__downloadPath, invoiceFileNameFromServer));

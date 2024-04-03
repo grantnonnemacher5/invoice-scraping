@@ -67,7 +67,7 @@ async function filesExist(directory, filesNamesOrRegex) {
     }
 }
 
-async function waitUntilFilesExist(path, files, downloadStartTime = Date.now(), downloadTimeout = 60000) {
+async function waitUntilFilesExist(path, files, downloadStartTime = Date.now(), downloadTimeout = 120000) {
     while ((Date.now() - downloadStartTime) < downloadTimeout) {
         try {
             // wait until at least one of the files exists
@@ -125,14 +125,21 @@ async function getFileNameMatchingRegex(directoryPath, regex) {
 
 async function getAccounts(utility_company_id, options = {}) {
     const {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES, filterCb} = options;
-    const accounts = await db("utility_account_meters as uam")
+    let accounts = await db("utility_account_meters as uam")
         .join("utility_accounts as ua", "uam.utility_account_id", "ua.id")
         .where("delivery_method", "LIKE", "%online%")
         .whereIn("ua.status", ["Active", "Onboarding"])
         .andWhere({utility_company_id})
         .andWhere("uam.billing_status", "!=", "Login Issue")
         .andWhere("uam.billing_status", "!=", "Account Update")
-        .select("online_access_username", "online_access_password", "online_access_url", "acct_num")
+        .orderBy("latest_invoice_date")
+        .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date")
+
+    
+    const today = new Date(); // Current date and time
+    const daysAgo24 = new Date(today.setDate(today.getDate() - 24));
+    // accounts = accounts.filter( a => !a.latest_invoice_date || (new Date(a.latest_invoice_date) < daysAgo24) )
+
     const acctNums = accounts
             .filter( a => !(EXCLUDED_WEBSITES || []).includes(a.online_access_url))
             .filter( a => !(EXCLUDED_USERNAMES || []).includes(a.online_access_username))
