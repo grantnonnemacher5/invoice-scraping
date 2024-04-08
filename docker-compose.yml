@@ -12,10 +12,10 @@ services:
       - ./scrapers:/home/myuser/scrapers
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
-    command: [ "npm","run","start:conedison" ]
+    command: [ "npm","run","start:seattlecitylight" ]
     tty: true
     stdin_open: true
-
+#     command: [ "npm","run","start:conedison" ]
 #    command: [ "npm","run","start:dominionvirginiapower" ]
 #    command: [ "npm","run","start:pepco" ]
 #    command: [ "npm","run","start:directenergy" ]
