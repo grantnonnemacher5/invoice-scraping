@@ -93,9 +93,9 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
 
     await page.goto(dashboardSelectors.accountsPageSelector, {waitUntil: 'networkidle0'});
     let accounts = await getAccountsFromPage(page);
-    debug("Accounts found: (", accounts, ')', JSON.stringify(accounts));
-    accounts = accounts.filter(a => acctNums.map(num => num.replace(/[^\d]/g, "").includes(a.accountNumber)) )
-    debug("Accounts filtered: (", accounts, ")", JSON.stringify(accounts))
+    debug("Accounts found: (", accounts, ')', JSON.stringify(accounts), accounts.length);
+    accounts = accounts.filter(a => acctNums.map(num => num.replace(/[^\d]/g, "")).includes(a.accountNumber) )
+    debug("Accounts filtered: (", accounts, ")", JSON.stringify(accounts), accounts.length)
     for (let i = 0; i < accounts.length; i++) {
         const account = accounts[i];
         debug(`[${account.accountNumber}][${i + 1}/${accounts.length}] Scraping account...`);

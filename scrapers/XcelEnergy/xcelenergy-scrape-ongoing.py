@@ -138,8 +138,8 @@ def run(playwright, user, passw):
 
 unique_accounts, acct_nums = get_creds_from_db(4)
 print(unique_accounts)
-# creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
-creds = [{'username': "EPMetropoint", 'password': "EnergyPrint1"}] 
+creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
+# creds = [{'username': "EPMetropoint", 'password': "EnergyPrint1"}] 
 creds = creds
 # creds = [{"username": os.getenv("EP_XCEL_USERNAME"), "password": os.getenv("EP_XCEL_PASSWORD")}]
 with sync_playwright() as playwright:

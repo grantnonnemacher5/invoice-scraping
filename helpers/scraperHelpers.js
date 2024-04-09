@@ -136,9 +136,11 @@ async function getAccounts(utility_company_id, options = {}) {
         .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date")
 
     
+    console.log("accounts before date filter:", accounts.length, accounts)
     const today = new Date(); // Current date and time
     const daysAgo24 = new Date(today.setDate(today.getDate() - 24));
-    // accounts = accounts.filter( a => !a.latest_invoice_date || (new Date(a.latest_invoice_date) < daysAgo24) )
+    accounts = accounts.filter( a => !a.latest_invoice_date || (new Date(a.latest_invoice_date) < daysAgo24) )
+    console.log("accounts after date filter:", accounts.length, accounts)
 
     const acctNums = accounts
             .filter( a => !(EXCLUDED_WEBSITES || []).includes(a.online_access_url))

@@ -98,7 +98,7 @@ async function main() {
     await ensureFolderExists(vendor)
     const {uniqueAccounts, acctNums} = await getAccounts(38, {EXCLUDED_USERNAMES});
 
-    for (let account of uniqueAccounts.slice(-7,-6)) {
+    for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);

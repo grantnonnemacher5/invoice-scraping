@@ -20,9 +20,9 @@ const customPuppeteerLaunchOptions = {
     defaultNavigationTimeout: 90 * 1000,
     defaultViewport: null,
     defaultTimeout: 90 * 1000,
-    scraperId: 7, // TODO update scraperId
+    scraperId: 25, // TODO update scraperId
     scrapeElectricityAccounts: true,
-    scrapeWaterSewerGarbageAccounts: false,
+    scrapeWaterSewerGarbageAccounts: false
 }
 
 let loginDetails = {
@@ -62,7 +62,7 @@ async function main() {
 
     for (let account of uniqueAccounts) {
         const baseError = {
-            utility_company_scraper_id: 7, //TODO: Update utility_company_scraper_id
+            utility_company_scraper_id: 25, //TODO: Update utility_company_scraper_id
             online_access_username: account.online_access_username
         }
         loginDetails.online_access_username = account.online_access_username;
