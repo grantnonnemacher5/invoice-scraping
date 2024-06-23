@@ -43,6 +43,7 @@ class BrowserHelper {
         this.__isStealthEnabled = false;
         this.__waitForSelectorVisible = launchOptions.hasOwnProperty('__waitForSelectorVisible') ? launchOptions.__waitForSelectorVisible : true;
         this.__customUserAgent = launchOptions.__customUserAgent;
+        this.__customLoginWaitOptions = launchOptions.__customLoginWaitOptions;
         this.__useDefaultUserAgent = launchOptions.__useDefaultUserAgent;
         this.__downloadPath = launchOptions.__downloadPath;
         this.__proxyUsername = launchOptions.__proxyUsername;
@@ -175,7 +176,7 @@ class BrowserHelper {
             this.__debug(loginDetails.online_access_username, "Logging in with user agent", userAgent);
             await page.setUserAgent(userAgent);
         }
-        await page.goto(loginDetails.loginUrl);
+        await page.goto(loginDetails.loginUrl, this.__customLoginWaitOptions);
         await randomSleepDuration(this.__debug);
         await page.waitForSelector(loginDetails.usernameSelector, {
             visible: true,
@@ -273,7 +274,7 @@ class BrowserHelper {
             badSecurityQuestionElement = loginDetails.badSecurityQuestionSelector ? await page.$(loginDetails.badSecurityQuestionSelector) : null;
             badCredentialsElement = loginDetails.badCredentialsSelector ? await page.$(loginDetails.badCredentialsSelector) : null;
             twoFAElement = loginDetails.twoFASelector ? await page.$(loginDetails.twoFASelector) : null;
-            
+
             // await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
             // await page.type(loginDetails.securityQuestionSelector, "Olive")
             // await this.submitFormPromise(loginButtonSelector);
