@@ -24,7 +24,7 @@ const customPuppeteerLaunchOptions = {
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
     scraperId: 13,
-    headless: true
+    headless: false
 }
 
 let loginDetails = {
@@ -118,8 +118,8 @@ async function main() {
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         debug("Doing long sleep... Starting at", new Date().toLocaleString())
-        // await sleep(900000)
-        await sleep(5000)
+        await sleep(900000)
+        // await sleep(5000)
     }
 
     await browserHelper.closeBrowser();

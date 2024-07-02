@@ -66,12 +66,13 @@ def run(playwright, user, passw):
                     row.query_selector(".slds-radio_faux").click()
 
                     # Assuming navigation to a new page happens, wait for it
-                    page.wait_for_load_state('networkidle')
+                    page.wait_for_load_state('networkidle', timeout=120000)  # Extended timeout to 120 seconds
                     time.sleep(2)
                     page.goto('https://my.xcelenergy.com/MyAccount/s/billing-and-payment')
-                    page.wait_for_load_state('networkidle')
-                    time.sleep(5)
+                    print("Waiting for network idle..")
+                    page.wait_for_selector("button[value='Statements']")
                     page.click("button[value='Statements']")
+                    # End of  Selection
                     time.sleep(2)
 
                     tr_elements = page.query_selector_all('tr')
@@ -139,9 +140,8 @@ def run(playwright, user, passw):
 unique_accounts, acct_nums = get_creds_from_db(4)
 print(unique_accounts)
 creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
-# creds = [{'username': "EPMetropoint", 'password': "EnergyPrint1"}] 
-creds = creds
-# creds = [{"username": os.getenv("EP_XCEL_USERNAME"), "password": os.getenv("EP_XCEL_PASSWORD")}]
+# creds = [creds[2]]
+
 with sync_playwright() as playwright:
     for cred in creds:
         print(cred)

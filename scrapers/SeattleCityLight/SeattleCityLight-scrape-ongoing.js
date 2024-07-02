@@ -75,7 +75,7 @@ async function main() {
             await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
-            await savePuppeteerError(baseError, err)
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
         }
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -119,9 +119,9 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
         await page.goto(`https://myutilities.seattle.gov/eportal/#/billinghistory?acct=${accountNumber}`, {waitUntil: 'networkidle0'});
         debug(`[${loginDetails.online_access_username}][${accountNumber}][${i + 1}/${accounts.length}] account page loaded...`);
 
-        await page.waitForSelector(dashboardSelectors.currentBillSelector);
-        debug(`[${loginDetails.online_access_username}][${accountNumber}][${i + 1}/${accounts.length}] Found current bill`);
         try {
+            await page.waitForSelector(dashboardSelectors.currentBillSelector, {timeout: 20 * 1000});
+            debug(`[${loginDetails.online_access_username}][${accountNumber}][${i + 1}/${accounts.length}] Found current bill`);
             await scrapeAccount(page, accountNumber);
             debug(`[${loginDetails.online_access_username}][${accountNumber}][${i + 1}/${accounts.length}] Done scraping account.`);
         } catch (err) {

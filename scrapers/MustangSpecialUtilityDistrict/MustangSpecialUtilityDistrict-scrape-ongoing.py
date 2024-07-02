@@ -21,22 +21,43 @@ def remove_last_slash(text):
 
 def download_pdf(page ,url, download_path):
     # Navigate to the URL
+    print("url")
+    print(url)
     page.goto(url)
 
-    with page.expect_download() as download_info:
-    # Trigger the download using JavaScript
-        page.evaluate("""(url) => {
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = 'download.pdf';  // You can specify a filename here
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-        }""", url)
-        download = download_info.value
+    page.wait_for_load_state("networkidle")
 
-    # Save the download
-    download.save_as(download_path)
+    api_request_context = page.context.request
+
+    response = api_request_context.get(url)
+
+    body = response.body()
+
+    with open(download_path, 'wb') as f:  # Use a binary file mode ('wb') to write the response as binary data
+        f.write(body)
+
+    # with page.expect_download() as download_info:
+    # # Trigger the download using JavaScript
+    #     print("download info:")
+    #     print(download_info)
+    #     page.evaluate("""(url) => {
+    #         const link = document.createElement('a');
+    #         link.href = url;
+    #         link.download = 'download.pdf';  // You can specify a filename here
+    #         document.body.appendChild(link);
+    #         var event = new MouseEvent('click', {
+    #             bubbles: true,
+    #             cancelable: true,
+    #             altKey: true
+    #         });
+    #         link.dispatchEvent(event);
+            
+    #         document.body.removeChild(link);
+    #     }""", url)
+    #     download = download_info.value
+
+    # # Save the download
+    # download.save_as(download_path)
     time.sleep(5)
     return
 
@@ -52,8 +73,8 @@ def run(playwright, user, passw):
         # Navigate to the login page
         page.goto('https://www.municipalonlinepayments.com/mustangspecialutilitydttx/utilities', timeout=60000)
         time.sleep(10)
-        page.wait_for_selector("#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(4) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span", timeout=10000)
-        page.click('#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(4) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span')
+        page.wait_for_selector("#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(5) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span", timeout=10000)
+        page.click('#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(5) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span')
         time.sleep(8)
 
         # Fill in the username and password, and log in
@@ -94,6 +115,7 @@ def run(playwright, user, passw):
             url_minus_date = remove_last_slash(detail['view_bill_url'])
             url_to_pdf = url_minus_date.replace('viewbill','bill') + '-' + detail['view_bill_url'].split('/')[6] + '.pdf'
             pdf_download_path = f"pdfs/MustangSpecialUtilityDistrict/MustangSpecialUtilityDistrict_{detail["account_number"]}_{bill_date}.pdf"
+            print(page2)
             download_pdf(page2,f'https://www.municipalonlinepayments.com{url_to_pdf}', pdf_download_path)
 
     except Exception as e:

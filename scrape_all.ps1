@@ -5,22 +5,25 @@
 & .\exec\do_city_of_corinth.ps1 
 & .\exec\do_city_of_logan.ps1 
 & .\exec\do_columbia.ps1 # new, check
+# & .\exec\do_coned.ps1 # new, check
 # & .\exec\do_constellation.ps1 # not on yet 50
 & .\exec\do_denton_county_freshwater_6_7.ps1 
 & .\exec\do_denton.ps1
 # & .\exec\do_direct_energy.ps1  # not on yet 100+
 # & .\exec\do_duke_energy.ps1  # not on yet 50
 & .\exec\do_dominion_east_ohio.ps1
-& .\exec\do_dominion_virginia_power.ps1
-& .\exec\do_florida_keys_aqueduct_authority.ps1 # all second week of month
+# & .\exec\do_dominion_virginia_power.ps1
+& .\exec\do_florida_keys_aqueduct_authority.ps1
 & .\exec\do_french_broad_electric.ps1 # all third - 4th week of month
 & .\exec\do_midamerican.ps1
 & .\exec\do_minnesota_energy_resources.ps1
 & .\exec\do_mustang.ps1 # all first of the month
 # & .\exec\do_pepco.ps1 # not on yet 30
-& .\exec\do_st_johns_county.ps1 # new, check
+& .\exec\do_peoples_gas.ps1 # not on yet 30
+# & .\exec\do_seattle_city_light.ps1 # new, check
+& .\exec\do_st_johns_county.ps1 
 & .\exec\do_virginia_natural_gas.ps1
 & .\exec\do_washington_gas.ps1
-& .\exec\do_xcel.ps1 # new, check
+& .\exec\do_xcel.ps1
 
 # & .\exec\do_centerpoint.ps1
