@@ -21,10 +21,10 @@ def get_creds_from_db(utility_company_id):
             JOIN utility_account_meters as uam on uam.utility_account_id = ua.id
             WHERE delivery_method LIKE '%online%' 
             AND ua.status IN ('Active', 'Onboarding') 
-            AND ua.latest_invoice_date <= CURDATE() - INTERVAL 23 DAY
+
             AND utility_company_id = %s
             AND online_access_username IS NOT NULL
-            AND uam.billing_status NOT IN ("Login Issue", "Account Update")
+            ORDER BY ua.latest_invoice_date ASC
             """
 
             cursor = connection.cursor()

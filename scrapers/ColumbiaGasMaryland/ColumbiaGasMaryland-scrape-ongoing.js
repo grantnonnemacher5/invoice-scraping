@@ -56,7 +56,7 @@ async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
     browserHelper.__screenshotDir = await ensureFolderExists(vendor, "logs")
 
-    const {uniqueAccounts} = await getAccounts(252, {EXCLUDED_USERNAMES, filterCb});
+    const {uniqueAccounts} = await getAccounts(753, {EXCLUDED_USERNAMES, filterCb});
     for (let account of uniqueAccounts) { // todo - filter out ldcaviator accounts
         const baseError = {
           utility_company_scraper_id: null, // no saved scraper

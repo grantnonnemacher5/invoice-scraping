@@ -27,7 +27,7 @@ const customPuppeteerLaunchOptions = {
 }
 
 let loginDetails = {
-    loginUrl: 'https://billpay.loganutah.org',
+    loginUrl: 'https://billpay.loganutah.gov',
     usernameSelector: "input[name*='UserName']",
     passwordSelector: "input[name*='Password']",
     loginButtonSelector: 'input[name*="Login"]',
@@ -38,8 +38,8 @@ let loginDetails = {
 };
 
 const dashboardSelectors = {
-    accountHistoryUrl: 'https://nwweb.loganutah.org/eSuite.Utilities/AccountHistory/Default.aspx',
-    pdfLink: 'https://nwweb.loganutah.org/eSuite.Utilities/ViewBill/GetPdfData.aspx?billid=___BILL_ID___&isexception=False',
+    accountHistoryUrl: 'https://nwweb.loganutah.gov/eSuite.Utilities/AccountHistory/Default.aspx',
+    pdfLink: 'https://nwweb.loganutah.gov/eSuite.Utilities/ViewBill/GetPdfData.aspx?billid=___BILL_ID___&isexception=False',
     accountsSelectionDiv: '[id*="accountSelection"]',
     accountListItemSelector: '[id*="_accountSelection"] li',
     transactionsTrSelector: '#transactionList tr',

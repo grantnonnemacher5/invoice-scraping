@@ -24,7 +24,7 @@ const customPuppeteerLaunchOptions = {
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
     scraperId: 13,
-    headless: true
+    headless: false
 }
 
 let loginDetails = {
@@ -98,7 +98,7 @@ async function main() {
     await ensureFolderExists(vendor)
     const {uniqueAccounts, acctNums} = await getAccounts(38, {EXCLUDED_USERNAMES});
 
-    for (let account of uniqueAccounts.slice(-7,-6)) {
+    for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -118,8 +118,8 @@ async function main() {
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         debug("Doing long sleep... Starting at", new Date().toLocaleString())
-        // await sleep(900000)
-        await sleep(5000)
+        await sleep(900000)
+        // await sleep(5000)
     }
 
     await browserHelper.closeBrowser();
