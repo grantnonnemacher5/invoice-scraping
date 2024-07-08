@@ -77,7 +77,7 @@ async function main() {
             num => !savedAccounts.includes(num.replace(/ /ig, ""))
         )
     )
-    for (let account of uniqueAccounts.slice(1)) {
+    for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         const baseError = {

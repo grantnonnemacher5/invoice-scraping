@@ -4,7 +4,8 @@ const {
     randomSleepDuration,
     ensureFileIsSavedWithCorrectName,
     waitUntilFilesExist,
-    askQuestion
+    askQuestion,
+    sleep
 } = require("../helpers/scraperHelpers");
 const {saveLoginError} = require("../helpers/errorHelpers")
 const usersAgents = require("../data/userAgents");
@@ -420,6 +421,8 @@ class BrowserHelper {
 
         // set the viewport to a big enough size so that the whole page will be rendered
         await this.page.setViewport({width: 1920, height: 1080, deviceScaleFactor: 2});
+
+        await sleep(5000)
 
         // screenshot the bill element and get the content as base64 image
         const invoiceImageBase64 = await invoiceElement.screenshot({encoding: "base64", type: "jpeg", quality: 100});

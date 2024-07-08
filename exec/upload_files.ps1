@@ -1,4 +1,4 @@
-# ie .\upload_files.ps1 -localFolder ./atmos -scrapeDir atmos
+# ie .\upload_files.ps1 -localFolder ./atmos -scrapeDir atmos -minFileSize 1024
 
 param (
     [Parameter(Mandatory=$true)]
@@ -6,7 +6,9 @@ param (
     [Parameter(Mandatory=$true)]
     [string]$scrapeDir,
     [Parameter(Mandatory=$false)]
-    [string]$filter = '*.pdf'  # Default filter selects all PDF files
+    [string]$filter = '*.pdf',  # Default filter selects all PDF files
+    [Parameter(Mandatory=$false)]
+    [int]$minFileSize = 0  # Default minimum file size is 0 bytes
 )
 
 
@@ -18,7 +20,7 @@ Write-Host "Finding existing objects..."
 $existingObjects = Get-S3Object -BucketName $bucketName -KeyPrefix $keyPrefix
 Write-Host "Found objects: $existingObjects"
 
-$localFiles = Get-ChildItem -Path $localFolder -Recurse -Filter $filter
+$localFiles = Get-ChildItem -Path $localFolder -Recurse -Filter $filter | Where-Object { $_.Length -ge $minFileSize * 1024 }
 Write-Host "Looking in $localFolder"
 foreach ($localFile in $localFiles) {
     Write-Output $localFile

@@ -30,8 +30,6 @@ async function main() {
     // Navigate to the login page
 
     const {uniqueAccounts} = await getAccounts(118)
-
-    // const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username ).slice(0,1)
     console.log(uniqueAccounts)
 
      const startUrl = "https://customerweb.bloomingtonmn.gov/"
