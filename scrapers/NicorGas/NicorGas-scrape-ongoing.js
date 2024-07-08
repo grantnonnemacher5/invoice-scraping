@@ -52,7 +52,7 @@ async function main() {
     const {uniqueAccounts, acctNums} = await getAccounts(73);
     debug("acctNums", JSON.stringify(acctNums));
 
-    for (let account of uniqueAccounts) {
+    for (let account of uniqueAccounts.filter(ua => /nicorgas/.test(ua.online_access_url))) {
         const baseError = {
             utility_company_scraper_id: 7, //TODO: Update this
             online_access_username: account.online_access_username
@@ -147,7 +147,7 @@ async function scrapeAccount(page, account) {
     const billDate = billDetails.BillDate?.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$3$1$2");
     const billId = billDetails.BillId;
     const accountNumber = account.accountNumber;
-    const targetFileName = `${vendor}_${accountNumber}_${billDate}${billId ? '_' + billId : ''}.pdf`;
+    const targetFileName = `${vendor}_${accountNumber}_${billDate || 'invoicedatenotfound'}${billId ? '_' + billId : ''}.pdf`;
     debug(`[${account.accountNumber}]: billDate: ${billDate}, billId: ${billId}, accountNumber: ${accountNumber}, targetFileName: ${targetFileName}`);
     await randomSleepDuration(debug, 2, 3)
 
