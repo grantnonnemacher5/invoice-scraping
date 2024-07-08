@@ -21,6 +21,7 @@
     "start:dukeenergy": "node scrapers/DukeEnergy/DukeEnergy-scrape-ongoing.js --inspect",
     "start:dominionvirginiapower": "node scrapers/DominionVirginiaPower/DominionVirginiaPower-scrape-ongoing.js --inspect",
     "start:conedison": "node scrapers/ConEdison/ConEdison-scrape-ongoing.js --inspect",
+    "start:comed": "node scrapers/Comed/Comed-scrape-ongoing.js --inspect"
     "start:seattlecitylight": "node scrapers/SeattleCityLight/SeattleCityLight-scrape-ongoing.js --inspect"
   },
   "repository": {
