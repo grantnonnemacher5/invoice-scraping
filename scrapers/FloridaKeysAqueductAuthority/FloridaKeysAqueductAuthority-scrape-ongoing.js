@@ -133,6 +133,7 @@ async function scrapeAccount(page, account) {
 
         // get the file name from the response headers
         const contentDispositionHeader = response.headers()['content-disposition'];
+        debug('looking at header', contentDispositionHeader)
         if (contentDispositionHeader) {
             invoiceFileNameFromServer = contentDispositionHeader.split('filename=')[1]?.replace(/"/g, '');
         }

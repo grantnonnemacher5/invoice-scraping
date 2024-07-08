@@ -22,7 +22,8 @@ const customPuppeteerLaunchOptions = {
     __debug: debug,
     __clickUsingEvaluate: true,
     defaultNavigationTimeout: 90 * 1000,
-    defaultTimeout: 90 * 1000
+    defaultTimeout: 90 * 1000,
+    headless: true
 
 }
 

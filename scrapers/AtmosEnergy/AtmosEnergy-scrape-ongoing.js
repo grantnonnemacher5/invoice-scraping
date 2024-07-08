@@ -109,9 +109,9 @@ async function main() {
                         await sleep(2000)
                         await pdfLinks[0].click()
                         await sleep(5000)
-                        await waitUntilFilesExist("pdfs/", ["my.pdf"])
-                        const newFileName = `pdfs/AtmosEnergy/AtmosEnergy-${SUMMARY_ACCOUNTS.includes(online_access_username) ? online_access_username : (acctNum || acct_num || online_access_username)}-${formatDateToYYYYMMDD(dueDate)}.pdf`
                         try {
+                            await waitUntilFilesExist("pdfs/", ["my.pdf"], undefined, 60000)
+                            const newFileName = `pdfs/AtmosEnergy/AtmosEnergy-${SUMMARY_ACCOUNTS.includes(online_access_username) ? online_access_username : (acctNum || acct_num || online_access_username)}-${formatDateToYYYYMMDD(dueDate)}.pdf`
                             await fs.rename("pdfs/my.pdf", newFileName)
                         } catch(e) {
                             console.log("file not found for ", acctNum)

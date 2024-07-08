@@ -4,7 +4,8 @@ const {
     randomSleepDuration,
     ensureFileIsSavedWithCorrectName,
     waitUntilFilesExist,
-    askQuestion
+    askQuestion,
+    sleep
 } = require("../helpers/scraperHelpers");
 const {saveLoginError} = require("../helpers/errorHelpers")
 const usersAgents = require("../data/userAgents");
@@ -43,6 +44,7 @@ class BrowserHelper {
         this.__isStealthEnabled = false;
         this.__waitForSelectorVisible = launchOptions.hasOwnProperty('__waitForSelectorVisible') ? launchOptions.__waitForSelectorVisible : true;
         this.__customUserAgent = launchOptions.__customUserAgent;
+        this.__customLoginWaitOptions = launchOptions.__customLoginWaitOptions;
         this.__useDefaultUserAgent = launchOptions.__useDefaultUserAgent;
         this.__downloadPath = launchOptions.__downloadPath;
         this.__proxyUsername = launchOptions.__proxyUsername;
@@ -175,7 +177,7 @@ class BrowserHelper {
             this.__debug(loginDetails.online_access_username, "Logging in with user agent", userAgent);
             await page.setUserAgent(userAgent);
         }
-        await page.goto(loginDetails.loginUrl);
+        await page.goto(loginDetails.loginUrl, this.__customLoginWaitOptions);
         await randomSleepDuration(this.__debug);
         await page.waitForSelector(loginDetails.usernameSelector, {
             visible: true,
@@ -273,7 +275,7 @@ class BrowserHelper {
             badSecurityQuestionElement = loginDetails.badSecurityQuestionSelector ? await page.$(loginDetails.badSecurityQuestionSelector) : null;
             badCredentialsElement = loginDetails.badCredentialsSelector ? await page.$(loginDetails.badCredentialsSelector) : null;
             twoFAElement = loginDetails.twoFASelector ? await page.$(loginDetails.twoFASelector) : null;
-            
+
             // await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
             // await page.type(loginDetails.securityQuestionSelector, "Olive")
             // await this.submitFormPromise(loginButtonSelector);
@@ -419,6 +421,8 @@ class BrowserHelper {
 
         // set the viewport to a big enough size so that the whole page will be rendered
         await this.page.setViewport({width: 1920, height: 1080, deviceScaleFactor: 2});
+
+        await sleep(5000)
 
         // screenshot the bill element and get the content as base64 image
         const invoiceImageBase64 = await invoiceElement.screenshot({encoding: "base64", type: "jpeg", quality: 100});

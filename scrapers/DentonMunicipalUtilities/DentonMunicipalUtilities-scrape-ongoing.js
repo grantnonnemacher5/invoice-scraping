@@ -57,7 +57,7 @@ async function main() {
         console.log("logging in")
         await Promise.all([
           await page.click('#ctl00_ctl00_cphBody_cphBodyLeft_btnLogin'),
-          page.waitForSelector("a[href*='customergroupledger.aspx']", {timeout: 180000})
+          page.waitForSelector("a[href*='customergroupledger.aspx']", {timeout: 300000})
         ])
         
         await page.click('a[href="CustomerGroupLedger.aspx?mode=open"]');

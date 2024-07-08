@@ -19,7 +19,8 @@ const customPuppeteerLaunchOptions = {
     __useDefaultUserAgent: true,
     defaultNavigationTimeout: 60 * 1000,
     defaultTimeout: 60 * 1000,
-    scraperId: 16
+    scraperId: 16,
+    headless: false
 }
 
 let loginDetails = {
@@ -171,7 +172,14 @@ async function scrapeAccount(page, account) {
     await randomSleepDuration(debug);
 
     // open account details page
-    await page.goto(account.link, {waitUntil: 'networkidle0'});
+    debug("I am navigating to a new account link: ", account.link)
+    try {
+
+        await page.goto(account.link, {waitUntil: 'networkidle0'});
+    } catch(e) {
+        debug("Failed to access account link: ", account.link)
+        return
+    }   
 
     // locate the view latest bill link and click on it if it exists
     if (!(await clickOnLatestBillLinkIfItExists(page))) {
