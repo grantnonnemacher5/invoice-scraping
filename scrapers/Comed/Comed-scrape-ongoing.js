@@ -54,7 +54,7 @@ async function main() {
 
     const {uniqueAccounts, acctNums} = await getAccounts(78);
 
-    for (let account of uniqueAccounts) {
+    for (let account of uniqueAccounts.filter(acc => /comed.com/.test(acc.online_access_url))) {
         const baseError = {
             utility_company_scraper_id: 7, //TODO: Update this
             online_access_username: account.online_access_username
@@ -124,7 +124,7 @@ async function scrapeAccount(page, account) {
         }
 
         billPdfResponse = billPdfResponse.data.billImageData;
-        const pdfFileName = `${vendor}_${account.accountNumber}_${billDate}.pdf`;
+        const pdfFileName = `${vendor}_${account.accountNumber}_${billDate.replace(/-/g,"")}.pdf`;
         debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Saving bill pdf to file`, pdfFileName);
         saveBufferToFile(billPdfResponse, path.join(browserHelper.__downloadPath, pdfFileName));
         debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Saving bill pdf to file`, pdfFileName, '... Done');

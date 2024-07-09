@@ -8,7 +8,7 @@ if (-not (Get-PSDrive -Name P -ErrorAction SilentlyContinue)) {
     Write-Host "Drive P: already exists."
 }
 
-Copy-Item -Verbose -Path "P:\Data Operations\Utility Company Templates" -Destination "C:\src\UtilityCompanyTemplates" -Recurse -Force
+Copy-Item -Path "P:\Data Operations\Utility Company Templates" -Destination "C:\src\UtilityCompanyTemplates" -Recurse -Force
 scp -i 'C:\src\keys\ep-prod-app2.pem' -r 'C:\src\UtilityCompanyTemplates\Utility Company Templates' 'ubuntu@3.130.108.235:/var/www/ep-api-v1/data_team_templates'
 
 # cd P:

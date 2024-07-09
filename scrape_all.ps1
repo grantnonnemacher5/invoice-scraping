@@ -5,6 +5,7 @@
 & .\exec\do_city_of_corinth.ps1 
 & .\exec\do_city_of_logan.ps1 
 & .\exec\do_columbia.ps1 # new, check
+& .\exec\do_comed.ps1 # new, check
 # & .\exec\do_coned.ps1 # new, check
 # & .\exec\do_constellation.ps1 # not on yet 50
 & .\exec\do_denton_county_freshwater_6_7.ps1 
@@ -18,6 +19,7 @@
 & .\exec\do_midamerican.ps1
 & .\exec\do_minnesota_energy_resources.ps1
 & .\exec\do_mustang.ps1 # all first of the month
+& .\exec\do_nicor_gas.ps1 # all first of the month
 # & .\exec\do_pepco.ps1 # not on yet 30
 & .\exec\do_peoples_gas.ps1 # not on yet 30
 # & .\exec\do_seattle_city_light.ps1 # new, check
