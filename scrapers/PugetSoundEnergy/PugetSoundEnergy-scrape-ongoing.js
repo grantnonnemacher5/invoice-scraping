@@ -1,0 +1,186 @@
+require("dotenv").config()
+const debug = require('debug')('ep-scraper:pugetsoundenergy');
+const browserHelperClass = require("../../helpers/browserHelper");
+const {savePuppeteerError} = require("../../helpers/errorHelpers");
+
+const {
+    randomSleepDuration,
+    getCompanyNameFromFile,
+    ensureFolderExists,
+    deleteFilesWithoutPrefix,
+    getAccounts, waitUntilFilesExist,
+    ensureFileIsSavedWithCorrectName
+} = require("../../helpers/scraperHelpers");
+const {formatDateToYYYYMMDD} = require("../../helpers/dateHelpers")
+
+const vendor = getCompanyNameFromFile(__filename);
+
+const customPuppeteerLaunchOptions = {
+    scraperId: 7, // TODO update this
+    __requiresStealth: true,
+    __customLoginWaitOptions: {timeout: 60 * 1000},
+}
+
+let loginDetails = {
+    loginUrl: 'https://www.pse.com/en/login',
+    usernameSelector: '#Username',
+    passwordSelector: '#Password',
+    loginButtonSelector: '#signin-btn',
+    loginSuccessSelector: '#AccountCard-MakePayment',
+    badCredentialsSelector: "#signinerrormessage",
+    invalidFormDataEntered: '.errorMessage [id$="-error"]',
+    online_access_username: '$$____________$$',
+    online_access_password: '$$____________$$',
+};
+
+const dashboardSelectors = {
+    billRowsSelector: '#billing-history-table tbody tr',
+    billDateColumnSelector: 'td:nth-child(2)',
+    downloadBillAnchorSelector: "a.download-bill",
+    billsPage: "https://www.pse.com/en/account-and-billing/my-accounts/bill-history/payment-history",
+    accountsPage: "https://www.pse.com/account/manage-account",
+    accountsAPIPath: '/api/AccountSelector/GetSortedContractAccountJson',
+    accountsSelectionUlSelector: '#user-info-data-table ul:nth-child(1)',
+    onlyScrapeActiveAccounts: true
+}
+
+
+const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
+
+async function main() {
+
+    browserHelper.__downloadPath = await ensureFolderExists(vendor);
+
+    const {uniqueAccounts, acctNums} = await getAccounts(167);
+
+    for (const account of uniqueAccounts) {
+        const baseError = {
+            utility_company_scraper_id: 7, //TODO: Update this
+            online_access_username: account.online_access_username
+        }
+        loginDetails.online_access_username = account.online_access_username;
+        loginDetails.online_access_password = account.online_access_password;
+        debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
+
+        try {
+            await browserHelper.logIn(loginDetails);
+            await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
+        } catch (err) {
+            debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
+            await savePuppeteerError(baseError, err)
+        }
+        await browserHelper.closeCurrentContext();
+        debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
+        await randomSleepDuration(debug);
+    }
+
+    await browserHelper.closeBrowser();
+    process.exit();
+}
+
+async function scrapeGlobalAccount(page, loginDetails, acctNums) {
+
+    debug(`[${loginDetails.online_access_username}]: get all available accounts numbers`);
+    let accounts = await getAllAccounts(page);
+    debug(`[${loginDetails.online_access_username}]: accounts`, accounts.length, JSON.stringify(accounts));
+
+    if (dashboardSelectors.onlyScrapeActiveAccounts) {
+        debug(`[${loginDetails.online_access_username}]: onlyScrapeActiveAccounts is true, filtering out inactive accounts`);
+        accounts = accounts.filter(account => account.Status === "Active");
+        debug(`[${loginDetails.online_access_username}]: filtered accounts`, accounts.length, JSON.stringify(accounts));
+    }
+
+    await Promise.all([
+        await page.goto(dashboardSelectors.billsPage),
+        page.waitForSelector('#billing-history-table')
+    ])
+
+    for (let i = 0; i < accounts.length; i++) {
+
+        debug(`[${loginDetails.online_access_username}]: START scraping account ${i + 1} of ${accounts.length} | ${accounts[i].accountNumber}`);
+
+        const account = accounts[i];
+        await scrapeAccount(page, account);
+
+        debug(`[${loginDetails.online_access_username}]: END scraping account ${i + 1} of ${accounts.length} | ${accounts[i].accountNumber}`);
+        await randomSleepDuration(debug, 5, 10);
+    }
+
+}
+
+async function scrapeAccount(page, account) {
+
+    try {
+
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
+
+        // we have a single account
+        if ((await page.$$(dashboardSelectors.accountsSelectionUlSelector)).length) {
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: selecting account`);
+            await Promise.all([
+                selectAccount(page, account),
+                page.waitForNavigation({waitUntil: 'networkidle0', timeout: 60 * 1000})
+            ])
+        }
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: getting latest bill`);
+
+        const latestBill = await browserHelper.getElementByTextContent("Bill PDF", dashboardSelectors.billRowsSelector);
+
+        if (!latestBill) {
+            debug(`[${loginDetails.online_access_username}]: No bills found for account ${account.accountNumber}`);
+            return;
+        }
+
+        const billDirectLink = await latestBill.$eval(dashboardSelectors.downloadBillAnchorSelector, element => element?.href);
+        if (!billDirectLink) {
+            debug(`[${loginDetails.online_access_username}]: No billDirectLink found for account ${account.accountNumber}`);
+            return;
+        }
+        const invoiceId = billDirectLink.split('/bill-history/')[1].split('&')[0];
+        const billDateRaw = await latestBill.$eval(dashboardSelectors.billDateColumnSelector, el => el.innerText)
+        const billDate = formatDateToYYYYMMDD(billDateRaw);
+
+        const billFileName = `${vendor}_${account.accountNumber}_${billDate}_${invoiceId}.pdf`;
+        const downloadedFileName = "DownloadPaymentHistoryFile.pdf";
+
+        debug(`[${loginDetails.online_access_username}]: Started downloading bill : ${billFileName}`);
+        await latestBill.$eval(dashboardSelectors.downloadBillAnchorSelector, el => el.click());
+
+        await waitUntilFilesExist(browserHelper.__downloadPath, [downloadedFileName, billFileName]);
+        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, downloadedFileName);
+        debug(`[${loginDetails.online_access_username}]: Finished downloading bill : ${billFileName}`);
+
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
+
+    } catch (err) {
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Error scraping account`, err);
+    }
+}
+
+async function getAllAccounts(page) {
+    const [, allAccounts] = await Promise.all([
+        page.goto(dashboardSelectors.accountsPage),
+        page.waitForResponse(response => response.url().includes(dashboardSelectors.accountsAPIPath) && response.request().method() === 'GET' && response.status() === 200)
+    ]);
+
+    const accounts = await allAccounts.json();
+
+    return (accounts?.accountselector || []).map(account => {
+        return {
+            ...account,
+            accountNumber: account.ContractAccountId
+        }
+    });
+}
+
+async function selectAccount(page, account) {
+
+    await page.evaluate((accountNumber, accountsSelectionUlSelector) => {
+        const accountElement = document.querySelector(accountsSelectionUlSelector);
+        accountElement.id = accountNumber;
+        accountElement.click();
+    }, account.accountNumber, dashboardSelectors.accountsSelectionUlSelector)
+}
+
+main()
