@@ -63,7 +63,7 @@ async function main() {
 
     const {uniqueAccounts, acctNums} = await getAccounts(62);
     console.log("acctNums", acctNums)
-    for (let account of uniqueAccounts) {
+    for (let account of uniqueAccounts.filter(acc => /coned.com/.test(acc.online_access_url))) {
         const baseError = {
             utility_company_scraper_id: 7, //TODO: Update this
             online_access_username: account.online_access_username
@@ -124,28 +124,30 @@ async function scrapeAccount(page, accountNumber) {
     const invoiceDate = await page.evaluate((currentBillSelector) => {
         return document.querySelector(currentBillSelector).getAttribute('data-bill-date').replace(/-/g, '');
     }, dashboardSelectors.currentBillSelector)
-    
+    await randomSleepDuration(debug,2,3)
     debug(`[${accountNumber}] Clicking view bill...`);
     const downloadBillAnchor = await page.$(dashboardSelectors.viewBillPdfLinkSelector);
-
-    downloadBillAnchor.click();
-    
-    debug(`[${accountNumber}] Clicked viewBillAnchor`);
-    
-    // wait for the file to be downloaded
-    await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileRegex]);
-    
-    debug(`[${accountNumber}] invoice Downloaded...`);
-    
-    const targetFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
-    
-    // get the file matching above regex
-    const downloadedFileName = await getFileNameMatchingRegex(browserHelper.__downloadPath, dashboardSelectors.downloadedFileRegex);
-    if (downloadedFileName) {
-        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, downloadedFileName);
+    if (downloadBillAnchor) {
+        downloadBillAnchor.click();
+        
+        debug(`[${accountNumber}] Clicked viewBillAnchor`);
+        
+        // wait for the file to be downloaded
+        await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileRegex]);
+        
+        debug(`[${accountNumber}] invoice Downloaded...`);
+        
+        const targetFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
+        
+        // get the file matching above regex
+        const downloadedFileName = await getFileNameMatchingRegex(browserHelper.__downloadPath, dashboardSelectors.downloadedFileRegex);
+        if (downloadedFileName) {
+            await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, downloadedFileName);
+        }
+        // rename the file
+        debug(`[${accountNumber}] invoice Renamed...`);
+        
     }
-    // rename the file
-    debug(`[${accountNumber}] invoice Renamed...`);
     await randomSleepDuration(debug,2,3)
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     debug(`[${accountNumber}] cleaning up...`);

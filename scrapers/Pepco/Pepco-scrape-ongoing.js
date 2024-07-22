@@ -25,7 +25,7 @@ const customPuppeteerLaunchOptions = {
 
 let loginDetails = {
     initialUrl: 'https://www.pepco.com/Pages/default.aspx',
-    logInLinkSelector: '#b2cLoginSignInBtn',
+    logInLinkSelector: 'a[href="https://secure.pepco.com/accounts/login"]',
     usernameSelector: "#signInName",
     passwordSelector: "#password",
     loginButtonSelector: 'button#next',
@@ -82,7 +82,7 @@ async function main() {
 
             // destroy chatbot if present
             browserHelper.page.on('domcontentloaded', async () => {
-                await page.evaluate(() => {
+                await browserHelper.page.evaluate(() => {
                     // Select the element with the class '.oda-chat-widget'
                     const chatWidget = document.querySelector('.oda-chat-widget');
                     // If the element exists, set its display property to 'none'

@@ -8,7 +8,7 @@ param (
     [Parameter(Mandatory=$false)]
     [string]$filter = '*.pdf',  # Default filter selects all PDF files
     [Parameter(Mandatory=$false)]
-    [int]$minFileSize = 0  # Default minimum file size is 0 bytes
+    [int]$minFileSize = 20  # Default minimum file size is 0 bytes
 )
 
 
