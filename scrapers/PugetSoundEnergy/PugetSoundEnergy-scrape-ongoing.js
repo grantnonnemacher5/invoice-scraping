@@ -18,7 +18,7 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     scraperId: 7, // TODO update this
     __requiresStealth: true,
-    __customLoginWaitOptions: {timeout: 60 * 1000},
+    __customLoginWaitOptions: {timeout: 60 * 1000} 
 }
 
 let loginDetails = {
@@ -47,15 +47,33 @@ const dashboardSelectors = {
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
+WEBSITE_REGEX = /pse\.com/i
+
+async function clickNoThanksIfVisible(page) {
+    noThanksButton = await page.$("#NoThanks")
+    if (noThanksButton) {
+        debug("clicking 'No Thanks'")
+        try {
+
+            if (noThanksButton) await noThanksButton.click()
+            await randomSleepDuration(debug,20,30);
+        } catch(e) {
+            debug("Error clicking no thanks:", e)
+        }
+        
+
+    }
+}
+
 async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
     const {uniqueAccounts, acctNums} = await getAccounts(167);
 
-    for (const account of uniqueAccounts) {
+    for (const account of uniqueAccounts.filter(acc => WEBSITE_REGEX.test(acc.online_access_url))) {
         const baseError = {
-            utility_company_scraper_id: 7, //TODO: Update this
+            utility_company_scraper_id: 9, //TODO: Update this
             online_access_username: account.online_access_username
         }
         loginDetails.online_access_username = account.online_access_username;
@@ -63,7 +81,7 @@ async function main() {
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
 
         try {
-            await browserHelper.logIn(loginDetails);
+            await browserHelper.logIn(loginDetails, null, {loginCallback: clickNoThanksIfVisible});
             await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
@@ -90,6 +108,7 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
         debug(`[${loginDetails.online_access_username}]: filtered accounts`, accounts.length, JSON.stringify(accounts));
     }
 
+
     await Promise.all([
         await page.goto(dashboardSelectors.billsPage),
         page.waitForSelector('#billing-history-table')
@@ -100,6 +119,7 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
         debug(`[${loginDetails.online_access_username}]: START scraping account ${i + 1} of ${accounts.length} | ${accounts[i].accountNumber}`);
 
         const account = accounts[i];
+
         await scrapeAccount(page, account);
 
         debug(`[${loginDetails.online_access_username}]: END scraping account ${i + 1} of ${accounts.length} | ${accounts[i].accountNumber}`);
@@ -122,9 +142,11 @@ async function scrapeAccount(page, account) {
                 page.waitForNavigation({waitUntil: 'networkidle0', timeout: 60 * 1000})
             ])
         }
+        await randomSleepDuration(debug, 7,10)
         debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: getting latest bill`);
 
         const latestBill = await browserHelper.getElementByTextContent("Bill PDF", dashboardSelectors.billRowsSelector);
+
 
         if (!latestBill) {
             debug(`[${loginDetails.online_access_username}]: No bills found for account ${account.accountNumber}`);
