@@ -166,7 +166,7 @@ class BrowserHelper {
         this.__debug(note, "html", html);
     }
 
-    async logIn(loginDetails, page, options={}) {
+    async logIn(loginDetails, page) {
         if (!page) {
             page = await this.getPage();
         }
@@ -250,11 +250,6 @@ class BrowserHelper {
                 this.__debug("Error", e);
                 throw new Error(debugMessage);
             }
-        }
-
-        if (options.loginCallback) {
-            await randomSleepDuration(this.__debug, 15, 20)
-            await options.loginCallback(page)
         }
 
         // wait for bad credentials selector or successfully logged in selector
