@@ -8,9 +8,10 @@ param (
     [Parameter(Mandatory=$false)]
     [string]$filter = '*.pdf',  # Default filter selects all PDF files
     [Parameter(Mandatory=$false)]
-    [int]$minFileSize = 20  # Default minimum file size is 0 bytes
+    [int]$minFileSize = 20 
 )
 
+& .\exec\delete_small_files.ps1 -directory $localFolder -sizeThresholdKB 1 # delete blank files outright
 
 $bucketName = 'energyprint-production'
 # $bucketName = 'energyprint-qa'
