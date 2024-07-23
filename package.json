@@ -24,7 +24,9 @@
     "start:nicorgas": "node scrapers/NicorGas/NicorGas-scrape-ongoing.js --inspect",
     "start:comed": "node scrapers/Comed/Comed-scrape-ongoing.js --inspect",
     "start:seattlecitylight": "node scrapers/SeattleCityLight/SeattleCityLight-scrape-ongoing.js --inspect",
-    "start:cityofminneapolis": "node scrapers/CityOfMinneapolis/CityOfMinneapolis-scrape-ongoing.js --inspect"},
+    "start:cityofminneapolis": "node scrapers/CityOfMinneapolis/CityOfMinneapolis-scrape-ongoing.js --inspect",
+    "start:pugetsoundenergy": "node scrapers/PugetSoundEnergy/PugetSoundEnergy-scrape-ongoing.js --inspect"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/EnergyPrint/invoice-scraping.git"
