@@ -16,9 +16,9 @@ const {formatDateToYYYYMMDD} = require("../../helpers/dateHelpers")
 const vendor = getCompanyNameFromFile(__filename);
 
 const customPuppeteerLaunchOptions = {
-    scraperId: 7, // TODO update this
+    scraperId: 9,
     __requiresStealth: true,
-    __customLoginWaitOptions: {timeout: 60 * 1000} 
+    __customLoginWaitOptions: {timeout: 60 * 1000}
 }
 
 let loginDetails = {
@@ -26,7 +26,7 @@ let loginDetails = {
     usernameSelector: '#Username',
     passwordSelector: '#Password',
     loginButtonSelector: '#signin-btn',
-    loginSuccessSelector: '#AccountCard-MakePayment',
+    loginSuccessSelector: '#AccountCard-MakePayment, #NoThanks',
     badCredentialsSelector: "#signinerrormessage",
     invalidFormDataEntered: '.errorMessage [id$="-error"]',
     online_access_username: '$$____________$$',
@@ -47,22 +47,21 @@ const dashboardSelectors = {
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
-WEBSITE_REGEX = /pse\.com/i
+const WEBSITE_REGEX = /pse\.com/i
 
 async function clickNoThanksIfVisible(page) {
-    noThanksButton = await page.$("#NoThanks")
+    const noThanksSelector = dashboardSelectors.loginSuccessSelector.split(',')[1].trim();
+    const concreteSuccessfulLoginSelector = dashboardSelectors.loginSuccessSelector.split(',')[0].trim();
+    const noThanksButton = await page.$(noThanksSelector)
     if (noThanksButton) {
         debug("clicking 'No Thanks'")
         try {
-
             if (noThanksButton) await noThanksButton.click()
-            await randomSleepDuration(debug,20,30);
-        } catch(e) {
+        } catch (e) {
             debug("Error clicking no thanks:", e)
         }
-        
-
     }
+    await page.waitForSelector(concreteSuccessfulLoginSelector);
 }
 
 async function main() {
@@ -73,7 +72,7 @@ async function main() {
 
     for (const account of uniqueAccounts.filter(acc => WEBSITE_REGEX.test(acc.online_access_url))) {
         const baseError = {
-            utility_company_scraper_id: 9, //TODO: Update this
+            utility_company_scraper_id: 9,
             online_access_username: account.online_access_username
         }
         loginDetails.online_access_username = account.online_access_username;
@@ -81,7 +80,8 @@ async function main() {
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
 
         try {
-            await browserHelper.logIn(loginDetails, null, {loginCallback: clickNoThanksIfVisible});
+            await browserHelper.logIn(loginDetails);
+            await clickNoThanksIfVisible(browserHelper.page);
             await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
