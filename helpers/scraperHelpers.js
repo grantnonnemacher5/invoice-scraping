@@ -139,8 +139,8 @@ async function getAccounts(utility_company_id, options = {}) {
     
     console.log("accounts before date filter:", accounts.length, accounts)
     const today = new Date(); // Current date and time
-    const daysAgo24 = new Date(today.setDate(today.getDate() - 24));
-    accounts = accounts.filter( a => !a.latest_invoice_date || (new Date(a.latest_invoice_date) < daysAgo24) )
+    const thresholdDate = new Date(today.setDate(today.getDate() - (options.dateThreshold || 24)));
+    accounts = accounts.filter( a => !a.latest_invoice_date || (new Date(a.latest_invoice_date) < thresholdDate) )
     console.log("accounts after date filter:", accounts.length, accounts)
 
     const acctNums = accounts

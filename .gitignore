@@ -1,6 +1,7 @@
 # User specified
 *.pdf
 python-env.ps1
+creds/*
 # Logs
 logs
 *.log

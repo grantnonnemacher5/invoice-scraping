@@ -61,7 +61,7 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts, acctNums} = await getAccounts(62);
+    const {uniqueAccounts, acctNums} = await getAccounts(62, {dateThreshold: 33}); // Has a weird issue where new bills can link to the previous bill when first added to the web site - this should help.
     console.log("acctNums", acctNums)
     for (let account of uniqueAccounts.filter(acc => /coned.com/.test(acc.online_access_url))) {
         const baseError = {

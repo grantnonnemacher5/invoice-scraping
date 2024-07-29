@@ -5,9 +5,10 @@
 & .\exec\do_city_of_bloomington.ps1 # new, check # needs customer # support (w captcha likely)
 & .\exec\do_city_of_corinth.ps1 
 & .\exec\do_city_of_logan.ps1 
+& .\exec\do_city_of_minneapolis.ps1 
 & .\exec\do_columbia.ps1 # new, check
 & .\exec\do_comed.ps1 # new, check
-# & .\exec\do_coned.ps1 # new, check
+& .\exec\do_coned.ps1 # new, check
 # & .\exec\do_constellation.ps1 # not on yet 50
 & .\exec\do_denton_county_freshwater_6_7.ps1 
 & .\exec\do_denton.ps1
