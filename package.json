@@ -25,7 +25,8 @@
     "start:comed": "node scrapers/Comed/Comed-scrape-ongoing.js --inspect",
     "start:seattlecitylight": "node scrapers/SeattleCityLight/SeattleCityLight-scrape-ongoing.js --inspect",
     "start:cityofminneapolis": "node scrapers/CityOfMinneapolis/CityOfMinneapolis-scrape-ongoing.js --inspect",
-    "start:pugetsoundenergy": "node scrapers/PugetSoundEnergy/PugetSoundEnergy-scrape-ongoing.js --inspect"
+    "start:pugetsoundenergy": "node scrapers/PugetSoundEnergy/PugetSoundEnergy-scrape-ongoing.js --inspect",
+    "start:ladepartmentofwaterandpower": "node scrapers/LADepartmentOfWaterAndPower/LADepartmentOfWaterAndPower-scrape-ongoing.js --inspect"
   },
   "repository": {
     "type": "git",
