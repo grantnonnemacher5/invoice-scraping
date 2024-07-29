@@ -118,7 +118,7 @@ async function scrapeAccount(page, account) {
 
         debug(`[${loginDetails.online_access_username}][${account}]: getting latest bill`);
 
-        await openAccountBillsNotificationsPage(page, account);
+        const accountNumber = await openAccountBillsNotificationsPage(page, account);
 
         const latestBill = await page.$(dashboardSelectors.latestBillSelector)
 
@@ -131,7 +131,7 @@ async function scrapeAccount(page, account) {
 
         const billDate = formatDateToYYYYMMDD(billDateRaw);
 
-        const billFileName = `${vendor}_${account}_${billDate}.pdf`;
+        const billFileName = `${vendor}_${accountNumber || account}_${billDate}.pdf`;
         const downloadedFileName = `${billDateRaw}.pdf`;
 
         debug(`[${loginDetails.online_access_username}][${account}]: Started downloading bill : ${billFileName}`);
@@ -183,6 +183,7 @@ async function openAccountBillsNotificationsPage(page, account) {
     const selectedAccountSelector = `select[title="${account}"]`;
     const maxAttempts = 10;
     let attempts_ = 0;
+    let acctNum;
 
     while (attempts_ < maxAttempts && !(await page.$(dashboardSelectors.accountSummarySelector))) {
         debug(`[${loginDetails.online_access_username}][${account}]: opening Account Bill page`, attempts_ + 1);
@@ -195,6 +196,7 @@ async function openAccountBillsNotificationsPage(page, account) {
             await element.click();
             await randomSleepDuration(debug, 1, 2)
             await page.waitForSelector(selectedAccountSelector);
+            acctNum = await page.$eval('.accountsummaryscanAccountnum', el => el.textContent);
             debug('Account Summary page loaded');
         } catch (e) {
             debug('Error loading Account Summary page', e);
@@ -224,6 +226,7 @@ async function openAccountBillsNotificationsPage(page, account) {
     }
 
     debug('Bill & Notification History page loaded!');
+    return acctNum
 }
 
 async function downloadedBill(account, latestBill, downloadedFileName) {
