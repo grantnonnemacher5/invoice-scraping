@@ -12,10 +12,11 @@ services:
       - ./scrapers:/home/myuser/scrapers
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
-    command: [ "npm","run","start:pugetsoundenergy" ]
+    command: [ "npm","run","start:ladepartmentofwaterandpower" ]
 
     tty: true
     stdin_open: true
+#    command: [ "npm","run","start:pugetsoundenergy" ]
 #    command: [ "npm","run","start:cityofminneapolis" ]
 #    command: [ "npm","run","start:nicorgas" ]
 #    command: [ "npm","run","start:conedison" ]
