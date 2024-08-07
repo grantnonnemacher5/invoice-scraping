@@ -1,0 +1,119 @@
+require("dotenv").config()
+const fs = require('fs').promises;
+const db = require("../../data/dw-config")
+const {arrayUniq} = require("../../helpers/arrayHelpers")
+const {sleep, randomSleepDuration} = require("../../helpers/scraperHelpers")
+const browserHelperClass = require("../../helpers/browserHelper");
+const { DateTime } = require('luxon');
+const puppeteer = require('puppeteer');
+const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
+function isDateWithinLastDay(date) {
+  const now = DateTime.now();
+
+  // Check if the date is within the last 24 hours
+  return date > now.minus({ days: 1 });
+}
+
+const customPuppeteerLaunchOptions = {
+  __debug: debug,
+  __clickUsingEvaluate: true,
+  __downloadPath: null,
+  __enablePageDebugging: false,
+  __requiresRecaptchaSolver: true,
+  defaultNavigationTimeout: 60 * 1000,
+  defaultTimeout: 60 * 1000,
+  scraperId: 10
+}
+
+const selectors = {
+  firstPageLoad: "#ctl00_ctl00_cphBody_cphBodyLeft_ctrlVSInputs_rptInputs_ctl01_txtValue",
+  submitLoginButton: "#ctl00_ctl00_cphBody_cphBodyLeft_btnSearch",
+  loginSuccess: "#ctl00_ctl00_cphBody_cphBodyLeft_btnPaySelectedInvoicesTop",
+  firstBillLink: "a.item-first",
+  payNow: "a[href*='customerlocator.aspx']"
+}
+
+
+const startUrl = "https://www.invoicecloud.com/portal/(S(0bd5alzg5zeayoy1qxethwvy))/2/Site2.aspx?G=109cb1b8-8883-4c68-a801-efe428c51254"
+
+async function main() {
+
+  const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
+
+  const accounts = await db("utility_accounts")
+  .where("delivery_method", "LIKE", "%online%")
+  .andWhere('utility_company_id', '=', 1158)
+  .andWhere('locating_instructions', 'LIKE', "%pay now%")
+  .select("online_access_username", "online_access_password", "acct_num")
+  const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username )
+
+  for (let account of uniqueAccounts) {
+    const {online_access_password, online_access_username} = account
+
+    const browser = await puppeteer.launch({ 
+      protocolTimeout: 300000,
+      headless: false,
+      defaultViewport: null,
+      userDataDir: `${process.cwd()}\\chrome-data-dir`,
+      args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
+    }); // headless: false will show the browser UI
+
+    const page = await browserHelper.getPage();
+    
+    await page.goto(startUrl);
+
+    await page.waitForSelector(selectors.payNow, {timeout: 180000})
+
+    await Promise.all([
+      await page.click(selectors.payNow),
+      page.waitForSelector('input[type="text"]')
+    ])
+
+    const inputs = await page.$$('input[type="text"]');
+    await inputs[0].type(online_access_username);
+    
+    await Promise.all([
+      await page.click(selectors.submitLoginButton),
+      page.waitForNavigation({ waitUntil: 'networkidle0' })
+    ])
+
+    const firstRow = await page.$("tr.odd");
+    if (!firstRow) continue
+    const acctNum = await firstRow.$eval('td:nth-child(3)', td => td.textContent.trim());
+    const rawInvoiceDate = await firstRow.$eval('td:nth-child(6)', td => td.textContent.trim());
+    console.log("raw invoice date", rawInvoiceDate)
+    const invoiceDate = DateTime.fromFormat(rawInvoiceDate, 'M/d/yyyy').toFormat('yyyyMMdd');
+    const newFileName = `pdfs/CityOfEvanston/CityOfEvanston_${acctNum || online_access_username}_${invoiceDate}.pdf`
+    console.log("newFileName", newFileName)
+
+    // Click the first 'a.item-first' link in the firstRow
+    const firstBillLink = await firstRow.$(selectors.firstBillLink);
+    if (firstBillLink) {
+        await firstBillLink.click();
+    }
+    await randomSleepDuration(console.log, 20,30)
+    const files = await fs.readdir('pdfs/');
+    const filesWithStats = await Promise.all(files.map(async fileName => ({
+      name: fileName,
+      time: (await fs.stat(`pdfs/${fileName}`)).mtime
+    })));
+    const latestFile = filesWithStats.sort((a, b) => b.time - a.time)[0].name;
+    originalFileName = latestFile;
+    console.log("Latest file detected:", originalFileName);
+    
+    console.log("originalFileName", originalFileName)
+    
+    await waitUntilFilesExist("pdfs/", [originalFileName])
+    try {
+      await fs.rename(`pdfs/${originalFileName}`, newFileName)
+    } catch(e) {
+      console.log("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!file not found for ", acctNum)
+    }
+    await browser.close();
+  }
+
+  process.exit()
+
+}
+
+main()

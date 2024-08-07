@@ -50,8 +50,8 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 const WEBSITE_REGEX = /pse\.com/i
 
 async function clickNoThanksIfVisible(page) {
-    const noThanksSelector = dashboardSelectors.loginSuccessSelector.split(',')[1].trim();
-    const concreteSuccessfulLoginSelector = dashboardSelectors.loginSuccessSelector.split(',')[0].trim();
+    const noThanksSelector = loginDetails.loginSuccessSelector.split(',')[1].trim();
+    const concreteSuccessfulLoginSelector = loginDetails.loginSuccessSelector.split(',')[0].trim();
     const noThanksButton = await page.$(noThanksSelector)
     if (noThanksButton) {
         debug("clicking 'No Thanks'")

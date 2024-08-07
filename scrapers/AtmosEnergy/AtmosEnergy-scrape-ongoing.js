@@ -21,9 +21,8 @@ async function main() {
     
     console.log(acctNums)
     
-    for (let i in uniqueAccounts) {
+    for (let account of uniqueAccounts.slice(1)) {
         await deleteFileIfExists("pdfs/my.pdf")
-        let account = uniqueAccounts[i]
         let {online_access_username, online_access_password, acct_num} = account
         const baseError = {
             utility_company_scraper_id: 3,
@@ -53,7 +52,7 @@ async function main() {
 
             await page.type('#username', online_access_username); 
             await page.type('#password', online_access_password); 
-            const navigationPromise = page.waitForNavigation();
+            const navigationPromise = page.waitForSelector("a[title='View All Bills']");
 
             console.log("logging in...")
             await page.click('#authenticate_button_Login')

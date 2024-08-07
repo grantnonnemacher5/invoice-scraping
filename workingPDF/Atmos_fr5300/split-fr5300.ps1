@@ -1,3 +1,6 @@
+# usage:
+# ./split-fr5300.ps1 
+
 function Get-PdfPageCount {
     param (
         [string]$PdfPath
@@ -20,7 +23,7 @@ $files | % {
     $totalPages = Get-PdfPageCount -PdfPath $originalPdf
     $trimmedPdf = "trimmed_$originalPdf"
 
-    pdftk $originalPdf cat "5-$totalPages" output $trimmedPdf # We don't want the first 4 pages, they're summary data
+    pdftk $originalPdf cat "3-$totalPages" output $trimmedPdf # We don't want the first 4 pages, they're summary data
 
     $trimmedTotalPages = Get-PdfPageCount -PdfPath $trimmedPdf
 

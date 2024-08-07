@@ -23,7 +23,8 @@ const customPuppeteerLaunchOptions = {
     __clickUsingEvaluate: true,
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
-    scraperId: 20
+    scraperId: 20,
+    headless: false
 }
 
 let loginDetails = {
@@ -66,7 +67,7 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
     
-    const {uniqueAccounts} = await getAccounts();
+    const {uniqueAccounts, acctNums} = await getAccounts(116);
     for (let account of uniqueAccounts) {
         const baseError = {
             utility_company_scraper_id: 20,
@@ -115,7 +116,7 @@ async function main() {
                     await clickthroughDisambiguation(browserHelper.page);
                 }
             } else {
-                await scrapeGlobalAccount(browserHelper.page, loginDetails);
+                await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
                 if (disambiguationOptionCount) {
                     for (let i = 1 ; i < disambiguationOptionCount ; i++) {
                         await browserHelper.page.goto("https://www.duke-energy.com/my-account/sign-in/disambiguationpage")
@@ -142,22 +143,7 @@ async function main() {
 
 const EXCLUDED_USERNAMES = ['********']
 
-// TODO refactor this and move it to scraperHelpers and pass it utility_company_id (116 in this case) but kept here only as we start
-async function getAccounts() {
-
-    const accounts = await db("utility_accounts")
-        .where("delivery_method", "LIKE", "%online%")
-        .whereIn("status", ["Active", "Onboarding"])
-        .andWhere({utility_company_id: 116})
-        .select("online_access_username", "online_access_password", "acct_num")
-
-    const acctNums = accounts.map(a => a.acct_num)
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username && !EXCLUDED_USERNAMES.includes(a.online_access_username)).slice(0,1)
-    debug(uniqueAccounts);
-    return {uniqueAccounts, acctNums};
-}
-
-async function scrapeGlobalAccount(page) {
+async function scrapeGlobalAccount(page, loginDetails, acctNums) {
 
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
@@ -182,8 +168,11 @@ async function scrapeGlobalAccount(page) {
     for (let i = 0; i < invoicesData.length; i++) {
         const currentInvoice = invoicesData[i];
         if (
+            !acctNums.includes(currentInvoice.contractAccountNumber) || // Check if the account number is not in the list of account numbers to process
             !currentInvoice.documentNumber || // some (very recent) invoices don't have a downloadable pdf, so we skip them
-            accountsWithTheirMostRecentBill[currentInvoice.contractAccountNumber] && (currentInvoice.billEndDate.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$3$1$2") <= accountsWithTheirMostRecentBill[currentInvoice.contractAccountNumber].billEndDate)) {
+            (accountsWithTheirMostRecentBill[currentInvoice.contractAccountNumber] && 
+            (currentInvoice.billEndDate.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$3$1$2") <= accountsWithTheirMostRecentBill[currentInvoice.contractAccountNumber].billEndDate))
+        ) {
             continue;
         }
         currentInvoice.billEndDate = currentInvoice.billEndDate.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$3$1$2");

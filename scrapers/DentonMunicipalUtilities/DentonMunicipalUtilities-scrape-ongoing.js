@@ -36,89 +36,89 @@ async function main() {
 
     const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username )
     console.log(uniqueAccounts)
-    await deleteFileIfExists("pdfs/Webview.pdf")
-
+    
     const startUrl = "https://www.invoicecloud.com/dentontx"
-
+    
     for (let i in uniqueAccounts) {
-        let account = uniqueAccounts[i]
-        let {online_access_username, online_access_password} = account
-        console.log("Starting to scrape login: ", online_access_username)
+      await deleteFileIfExists("pdfs/Webview.pdf")
+      let account = uniqueAccounts[i]
+      let {online_access_username, online_access_password} = account
+      console.log("Starting to scrape login: ", online_access_username)
 
 
-        await page.goto(startUrl);
-        await sleep(1000)
-        await page.click('#signMeIn'); 
-        await page.waitForSelector('#ctl00_ctl00_cphBody_cphBodyLeft_txtEmailAddress', {timeout: 180000})
-        await sleep(1000)
-        await page.type('#ctl00_ctl00_cphBody_cphBodyLeft_txtEmailAddress', online_access_username); 
-        await page.type('#ctl00_ctl00_cphBody_cphBodyLeft_txtPassword', online_access_password); 
-        await sleep(1000)
-        console.log("logging in")
-        await Promise.all([
-          await page.click('#ctl00_ctl00_cphBody_cphBodyLeft_btnLogin'),
-          page.waitForSelector("a[href*='customergroupledger.aspx']", {timeout: 300000})
-        ])
-        
-        await page.click('a[href="CustomerGroupLedger.aspx?mode=open"]');
-        console.log("Going to bill links")
-        await sleep(10000)
-        
-        await page.waitForSelector('tr[role="row"]');
+      await page.goto(startUrl);
+      await sleep(1000)
+      await page.click('#signMeIn'); 
+      await page.waitForSelector('#ctl00_ctl00_cphBody_cphBodyLeft_txtEmailAddress', {timeout: 180000})
+      await sleep(1000)
+      await page.type('#ctl00_ctl00_cphBody_cphBodyLeft_txtEmailAddress', online_access_username); 
+      await page.type('#ctl00_ctl00_cphBody_cphBodyLeft_txtPassword', online_access_password); 
+      await sleep(1000)
+      console.log("logging in")
+      await Promise.all([
+        await page.click('#ctl00_ctl00_cphBody_cphBodyLeft_btnLogin'),
+        page.waitForSelector("a[href*='customergroupledger.aspx']", {timeout: 300000})
+      ])
+      
+      await page.click('a[href="CustomerGroupLedger.aspx?mode=open"]');
+      console.log("Going to bill links")
+      await sleep(10000)
+      
+      await page.waitForSelector('tr[role="row"]');
 
 
-        browser.on("targetcreated", async(target) => {
-          const newPage = await target.page()
-          if (newPage) {
-            await sleep(3000)
-            await newPage.close()
-          }
-        })
+      browser.on("targetcreated", async(target) => {
+        const newPage = await target.page()
+        if (newPage) {
+          await sleep(3000)
+          await newPage.close()
+        }
+      })
 
-        // Get all the rows
-        const pageIndex = [null, 3,4,5,6,5,5,5,5,5]//,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5]
-        for (let i of pageIndex) {
-          if (i) {
-            await page.click(`.paginate_button[data-dt-idx="${i}"]`)
-            sleep(1000)
-          }
-          const rows = (await page.$$('tr[role="row"]')).slice(1);
+      // Get all the rows
+      const pageIndex = [null, 3,4,5,6,5,5,5,5,5]//,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5]
+      for (let i of pageIndex) {
+        if (i) {
+          await page.click(`.paginate_button[data-dt-idx="${i}"]`)
+          sleep(1000)
+        }
+        const rows = (await page.$$('tr[role="row"]')).slice(1);
 
-          for (const row of rows) {
-            // Extracting the invoice date (assuming it's in a format like 'MM/DD/YYYY')
-            console.log(row)
-            const invoiceDate = await row.$eval('td.hidden-xs:nth-child(4)', td => td.innerText.trim());
+        for (const row of rows) {
+          // Extracting the invoice date (assuming it's in a format like 'MM/DD/YYYY')
+          console.log(row)
+          const invoiceDate = await row.$eval('td.hidden-xs:nth-child(4)', td => td.innerText.trim());
 
-            console.log("Invoice Date", invoiceDate)
+          console.log("Invoice Date", invoiceDate)
+          
+          // Convert the date to 'YYYYMMDD'
+          const date = DateTime.fromFormat(invoiceDate, 'M/d/yyyy')
+          const formattedDate = date.toFormat('yyyyMMdd');
+          
+          if (!isDateWithinLastDay(date)) {
+
             
-            // Convert the date to 'YYYYMMDD'
-            const date = DateTime.fromFormat(invoiceDate, 'M/d/yyyy')
-            const formattedDate = date.toFormat('yyyyMMdd');
+            const acctNum = await row.$eval('td.hidden-xs:nth-child(2) .summary-column-sub-item', td => td.innerText.replace("Account #", "").trim())
+
+            console.log("looking at ", acctNum)
             
-            if (!isDateWithinLastDay(date)) {
-
-              
-              const acctNum = await row.$eval('td.hidden-xs:nth-child(2) .summary-column-sub-item', td => td.innerText.replace("Account #", "").trim())
-
-              console.log("looking at ", acctNum)
-              
-              const viewInvoiceLink = await row.$('a[aria-label*="View invoice"]');
-              if (viewInvoiceLink) {
-                await sleep(2000) 
-                await page.evaluate(el => el.click(), viewInvoiceLink);
-                await sleep(4000)
-                await waitUntilFilesExist("pdfs/", ["Webview.pdf"])
-                const newFileName = `pdfs/DentonMunicipalUtilities/DentonMunicipalUtilities_${acctNum || online_access_username}_${formattedDate}.pdf`
-                try {
-                  await fs.rename("pdfs/Webview.pdf", newFileName)
-                } catch(e) {
-                  console.log("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!file not found for ", acctNum)
-                }
-                
+            const viewInvoiceLink = await row.$('a[aria-label*="View invoice"]');
+            if (viewInvoiceLink) {
+              await sleep(2000) 
+              await page.evaluate(el => el.click(), viewInvoiceLink);
+              await sleep(4000)
+              await waitUntilFilesExist("pdfs/", ["Webview.pdf"])
+              const newFileName = `pdfs/DentonMunicipalUtilities/DentonMunicipalUtilities_${acctNum || online_access_username}_${formattedDate}.pdf`
+              try {
+                await fs.rename("pdfs/Webview.pdf", newFileName)
+              } catch(e) {
+                console.log("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!file not found for ", acctNum)
               }
+              
             }
           }
         }
+      }
     }
     
     // Close the browser when you're done

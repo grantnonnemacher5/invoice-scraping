@@ -1,5 +1,6 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:nicorgas');
+const { arrayUniq } = require("../../helpers/arrayHelpers");
 const browserHelperClass = require("../../helpers/browserHelper");
 const {savePuppeteerError} = require("../../helpers/errorHelpers");
 const {
@@ -34,11 +35,11 @@ let loginDetails = {
 };
 
 const dashboardSelectors = {
-    viewBillSelector: 'a.ViewBill',
+    viewBillSelector: 'a[href*="/Billing/ViewBill?"]',
     accountsListLink: 'https://customerportal.southerncompany.com/Account/AccountList',
     goBackToAccountsSummarySelector: '[name="Action::NavigateToAccountSummary"]',
     accountListItemSelector: 'td a[href*="NavigateToAccountSummary?accntId"]',
-    accountSummary: 'li a[href="/Account/Summary"]',
+    accountSummary: 'li a[href="/Account/AccountList"]',
     billDetailsApiPath: '/Billing/ViewBill?',
     downloadedFileName: "ViewBill.pdf"
 }
@@ -97,20 +98,34 @@ async function getAccountsToScrape(page, acctNums) {
 
     await page.goto(dashboardSelectors.accountsListLink);
     await page.waitForSelector(dashboardSelectors.goBackToAccountsSummarySelector);
-
+    
     debug(`[${loginDetails.online_access_username}] accounts list page loaded`);
-
-    let accounts = await page.evaluate((accountRowSelector) => {
-        const accountRows = Array.from(document.querySelectorAll(accountRowSelector));
-        return accountRows.map(row => {
-            return {
-                accountHref: row.href,
-                accountNumber: row.innerText?.trim()
+    let accountRows = []
+    
+    async function fetchAccountRows(page, accountRowSelector, accountsListLink, startPage = 1, endPage = 5) {
+        let accountRows = [];
+        for (let i = startPage; i <= endPage; i++) {
+            if (i > 1) {
+                await page.goto(`${accountsListLink}?page=${i}`);
+                await page.waitForSelector(dashboardSelectors.goBackToAccountsSummarySelector);
             }
-        });
-    }, dashboardSelectors.accountListItemSelector);
+            const pageAccountRows = await page.evaluate((selector) => {
+                return Array.from(document.querySelectorAll(selector)).map(row => ({
+                    accountHref: row.href,
+                    accountNumber: row.innerText.trim()
+                }));
+            }, accountRowSelector);
+            accountRows.push(...pageAccountRows);
+        }
+        return accountRows;
+    }
 
-    debug(`[${loginDetails.online_access_username}]: accounts`, JSON.stringify(accounts));
+    let accounts = await fetchAccountRows(page, dashboardSelectors.accountListItemSelector, dashboardSelectors.accountsListLink);
+
+    accounts = arrayUniq(accounts, ["accountHref"])
+
+
+    debug(`[${loginDetails.online_access_username}]: ${accounts.length} accounts`, JSON.stringify(accounts));
 
     // eventually filter by accountsNumbers
     if (customPuppeteerLaunchOptions.filterAccounts) {
