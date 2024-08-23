@@ -42,7 +42,7 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
-    const {uniqueAccounts, acctNums} = await getAccounts(3, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts, acctNums} = await getAccounts(3); // TODO: update the id!
 /*
     const uniqueAccounts = [{
         online_access_username: "utilities@energyprint.com",
@@ -128,7 +128,6 @@ async function scrapeAccount(page, accountNumber) {
         debug(`[${loginDetails.online_access_username}][${accountNumber}] - No invoices found within the last ${dashboardSelectors.maxYearsBack} years.`);
         return;
     }
-    await randomSleepDuration(debug,240,360);
 
     const invoiceDate = await mostRecentInvoice.$eval('td:nth-child(7)', node => node.innerText.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$3$1$2"));
     const invoiceNumber = (await mostRecentInvoice.$eval('td:nth-child(6)', node => node.innerText)) || (await mostRecentInvoice.$eval('td:nth-child(5)', node => node.innerText)); // using either the vendor invoice # (if available ) or capturis invoice #
@@ -146,9 +145,17 @@ async function scrapeAccount(page, accountNumber) {
 
     await randomSleepDuration(debug);
 
+    await closeUnFocusedPopup(page);
 }
 
 /** helpers **/
+
+async function closeUnFocusedPopup(page) {
+    // use evaluate to get newwindow object and close it
+    await page.evaluate(() => {
+        newwindow?.close()
+    });
+}
 
 async function goBackXYear(page, yearsBack = 1) {
     const year = new Date().getFullYear()
