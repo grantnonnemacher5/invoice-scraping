@@ -53,7 +53,7 @@ const EXCLUDED_USERNAMES = ['********']
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(594, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts, acctNums} = await getAccounts(594, {EXCLUDED_USERNAMES});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -66,7 +66,7 @@ async function main() {
         try {
             await openLoginPage();
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(account);
+            await scrapeGlobalAccount(account, acctNums);
         } catch (err) {
             debug(err)
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
@@ -83,7 +83,7 @@ async function main() {
     process.exit();
 }
 
-async function scrapeGlobalAccount(account) {
+async function scrapeGlobalAccount(account, acctNums=[]) {
 
     const page = browserHelper.page;
 
@@ -93,7 +93,8 @@ async function scrapeGlobalAccount(account) {
     }
 
     // get list of accounts from the table (link & name)
-    const accounts = await getAccountsLinksAndNamesFromTable(page);
+    let accounts = await getAccountsLinksAndNamesFromTable(page);
+    accounts = accounts.filter(account => acctNums.includes(account.name))
     debug(`[${account.online_access_username}]: found total of ${accounts.length} accounts to scrape!`, JSON.stringify(accounts));
 
     // loop over the accounts

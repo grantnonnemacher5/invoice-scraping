@@ -11,7 +11,7 @@ param (
     [int]$minFileSize = 20 
 )
 
-& .\exec\delete_small_files.ps1 -directory $localFolder -sizeThresholdKB 1 # delete blank files outright
+& .\exec\delete_small_files.ps1 -directory $localFolder -sizeThresholdKB 5 # delete blank files outright
 
 $bucketName = 'energyprint-production'
 # $bucketName = 'energyprint-qa'

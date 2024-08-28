@@ -349,6 +349,8 @@ class BrowserHelper {
         // sometimes the downloaded attribute is ignored (different content-disposition header having a different name etc..) so we must check whether one of the files exists
         await waitUntilFilesExist(this.__downloadPath, [downloadedFileName, targetBillFileName]);
 
+        
+
         // here at least one of the files must exist
         await ensureFileIsSavedWithCorrectName(this.__downloadPath, targetBillFileName, downloadedFileName);
     }
@@ -448,6 +450,7 @@ class BrowserHelper {
             height: scrollDimension.height,
             deviceScaleFactor: 2
         })
+        await randomSleepDuration (console.log, 5,10)
         // save the page as pdf with the same size as the image so we will have a single page pdf, without page breaks
         await this.page.pdf({
             path: path.join(this.__downloadPath, invoiceFinalFileName),

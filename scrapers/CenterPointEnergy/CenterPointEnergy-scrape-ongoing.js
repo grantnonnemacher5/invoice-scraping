@@ -23,7 +23,7 @@ const customPuppeteerLaunchOptions = {
     __scrapeHiddenBills: false,
     __downloadPath: null,
     __enablePageDebugging: false, // useful to debug the page screenshot and html
-    scraperId: 15
+    scraperId: 15,
 }
 
 let loginDetails = {
@@ -43,6 +43,8 @@ let loginDetails = {
 const dashboardSelectors = {
     expandCollapseAccountsInfoDivs: '#dvExpandCollapse .btn-expand',
     accountInfoDiv: ".row[id*='accountInfo']",
+    viewBillLink: "#hlViewBill",
+    accountNum: "p > span[data-bind*='text:AccountBasicData']",
     accountNumberInsideGlobalAccountRow: 'p > span',
     accountsRows: '[id*=HasAccess]',
     billHrefSelector: '[href*="/billing/ViewBillPdf?"]',
@@ -74,6 +76,7 @@ async function main() {
     }
 
     await browserHelper.closeBrowser();
+    process.exit()
 }
 
 async function scrapeGlobalAccount(page, account) {
@@ -100,7 +103,32 @@ async function scrapeBillsFromPage(page, index, account) {
         if (index - 1) { // if we're already on the page 1 no need for .goto()
             await page.goto(`https://myaccount.centerpointenergy.com/MyAccounts/Index?pageIndex=${index - 1}`);
         }
-        await page.waitForSelector(dashboardSelectors.accountInfoDiv);
+        await page.waitForSelector(`${dashboardSelectors.accountInfoDiv},${dashboardSelectors.viewBillLink}`);
+        if (await page.$(dashboardSelectors.viewBillLink)) {
+            // Start Generation Here
+            const acctNum = await page.$eval(dashboardSelectors.accountNum, el => el.textContent.replace(/\s/g, ""));
+            const billPdfHref = await page.$eval(dashboardSelectors.viewBillLink, element => element?.getAttribute('href'));
+            await browserHelper.elementClickUsingEvaluate(dashboardSelectors.viewBillLink);
+            const {dd, documentNumber: billNumber, mm, yyyy, billPath} = decodeBillInfoFromUrl(billPdfHref);
+            const billDate = yyyy + '' + mm + '' + dd;
+            debug("Scraping bill for account", acctNum, "Bill", billNumber, "Date", billDate, "PDF url", billPath);
+            // a trick is to create a specific a element with an Id and download property and then click it
+            // we might have clicked on visible <a> elements but to fetch invisible bills in the same way as visible ones, I decided to use below approach
+            debug("Scraping bill for account", acctNum, "Bill", billNumber, "Date", billDate, "Downloading start");
+            const targetBillFileName = `${company}_${acctNum}_${billDate}_${billNumber}.pdf`
+            const downloadedFileName = `CNP-${acctNum.split('-')[0]}-Bill.pdf`;
+            try {
+
+                await browserHelper.downloadAccountPDFBill(billPath, downloadedFileName, targetBillFileName);
+                await buildAccountFilesFromMasterAccount(targetBillFileName)
+
+
+            } catch (e) {
+                debug("Scraping bill for account", acctNum, "Bill", billNumber, "Date", billDate, "Download Failed");
+                debug(e);
+            }
+            return
+        }
         await browserHelper.elementClickUsingEvaluate(dashboardSelectors.expandCollapseAccountsInfoDivs);
         await randomSleepDuration(debug);
         await browserHelper.debugCurrentPage("Scraping bill from page", index);

@@ -67,7 +67,8 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
     
-    const {uniqueAccounts, acctNums} = await getAccounts(116);
+    let {uniqueAccounts, acctNums} = await getAccounts(116, {dateThreshold: 7});
+    acctNums = acctNums.map(num => num.replace(/\s/g, ""))
     for (let account of uniqueAccounts) {
         const baseError = {
             utility_company_scraper_id: 20,
@@ -107,7 +108,7 @@ async function main() {
                     const errorMessage= await browserHelper.page.$(".mid_sectionerrorxt")
                     if (!errorMessage) {
 
-                        await scrapeGlobalAccount(browserHelper.page, loginDetails);
+                        await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
                         // const homeLink = await browserHelper.page.$("nav.navbar li.nav-item")
                         // await homeLink.click()
                     }
@@ -122,7 +123,7 @@ async function main() {
                         await browserHelper.page.goto("https://www.duke-energy.com/my-account/sign-in/disambiguationpage")
                         await randomSleepDuration(debug,15,20)
                         await clickthroughDisambiguation(browserHelper.page, i);
-                        await scrapeGlobalAccount(browserHelper.page, loginDetails);
+                        await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
                         
                     }
                 }
@@ -167,6 +168,8 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
 
     for (let i = 0; i < invoicesData.length; i++) {
         const currentInvoice = invoicesData[i];
+        debug(`Considering invoice for account #${currentInvoice.contractAccountNumber}`, currentInvoice)
+        debug(`AcctNums`, acctNums)
         if (
             !acctNums.includes(currentInvoice.contractAccountNumber) || // Check if the account number is not in the list of account numbers to process
             !currentInvoice.documentNumber || // some (very recent) invoices don't have a downloadable pdf, so we skip them

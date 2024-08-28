@@ -43,6 +43,10 @@ def run(playwright, user, passw):
                     new_date_str = datetime.strftime(date_obj, "%Y%m%d")
 
                     print(f"Account Number: {account_number}, Due Date: {new_date_str}")
+                    if account_number == "8049664079":
+                        print("----------------------FOUND THE ACCOUNT------------------------")
+                        print(user)
+                        print(account_number)
 
                     checkbox = row.query_selector("input[type='checkbox']")
                     if checkbox and not checkbox.is_checked():

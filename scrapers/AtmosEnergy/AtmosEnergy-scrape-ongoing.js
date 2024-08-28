@@ -3,9 +3,8 @@ const fs = require('fs').promises;
 const {formatDateToYYYYMMDD} = require("../../helpers/dateHelpers")
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
-const {sleep, getAccounts} = require("../../helpers/scraperHelpers")
+const {sleep, getAccounts, randomSleepDuration, deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
 
-const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
 const puppeteer = require('puppeteer');
 const { saveLoginError, savePuppeteerError } = require("../../helpers/errorHelpers");
 
@@ -21,7 +20,7 @@ async function main() {
     
     console.log(acctNums)
     
-    for (let account of uniqueAccounts.slice(1)) {
+    for (let account of uniqueAccounts) {
         await deleteFileIfExists("pdfs/my.pdf")
         let {online_access_username, online_access_password, acct_num} = account
         const baseError = {
@@ -39,8 +38,6 @@ async function main() {
         });
         try {
 
-            console.log("Starting to scrape login: ", online_access_username)
-
 
             const page = await browser.newPage();
 
@@ -51,15 +48,15 @@ async function main() {
 
 
             await page.type('#username', online_access_username); 
+            await randomSleepDuration(console.log, 2,3)
             await page.type('#password', online_access_password); 
-            const navigationPromise = page.waitForSelector("a[title='View All Bills']");
-
+            await randomSleepDuration(console.log, 2,3)
+            
             console.log("logging in...")
-            await page.click('#authenticate_button_Login')
-            await navigationPromise;
+            await Promise.all([ page.waitForSelector("a[title='View All Bills'],a[href*='/accountcenter/landing/singleAccount.html?accountNumber']"),
+            page.click('#authenticate_button_Login')])
             let accountLinks;
             try {
-                await navigationPromise;
                 
                 console.log("looking for accountLinks...")
                 accountLinks = await page.$$eval("a.btnCommon.btnCompact", anchors => {

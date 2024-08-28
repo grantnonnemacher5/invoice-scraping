@@ -92,6 +92,25 @@ def run(playwright,user,passw):
             new_path = os.path.join(download_path, new_filename)
             shutil.move(filepath, new_path)
             print(f"Download saved to: {new_path}")
+
+        # most_recent_bill_elements = page.query_selector_all('div.col-sm-6 a:first-child')
+        # for i, bill_element in enumerate(most_recent_bill_elements[:7]):
+        #     if bill_element:
+        #         # Fix date formatting
+        #         date_of_invoice = bill_element.text_content()
+        #         parsed_date = datetime.strptime(date_of_invoice.strip(), "%B %d, %Y")
+        #         formatted_date = parsed_date.strftime("%Y%m%d")
+        #         with page.expect_download() as download_info:
+        #             bill_element.click()
+        #         download = download_info.value
+        #         # Save the download to a specific path
+        #         download_path = 'pdfs/MidAmericanEnergy'
+        #         new_filename = f'MidAmericanEnergy_{acc_num}_{formatted_date}_{i+1}.pdf'
+        #         filepath = download.path()
+        #         new_path = os.path.join(download_path, new_filename)
+        #         shutil.move(filepath, new_path)
+        #         print(f"Download saved to: {new_path}")
+
         page.click('#main-content > article > div > div > div:nth-child(8) > div > div > a')
         time.sleep(5)
 

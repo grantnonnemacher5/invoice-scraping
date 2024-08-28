@@ -36,26 +36,6 @@ def download_pdf(page ,url, download_path):
     with open(download_path, 'wb') as f:  # Use a binary file mode ('wb') to write the response as binary data
         f.write(body)
 
-    # with page.expect_download() as download_info:
-    # # Trigger the download using JavaScript
-    #     print("download info:")
-    #     print(download_info)
-    #     page.evaluate("""(url) => {
-    #         const link = document.createElement('a');
-    #         link.href = url;
-    #         link.download = 'download.pdf';  // You can specify a filename here
-    #         document.body.appendChild(link);
-    #         var event = new MouseEvent('click', {
-    #             bubbles: true,
-    #             cancelable: true,
-    #             altKey: true
-    #         });
-    #         link.dispatchEvent(event);
-            
-    #         document.body.removeChild(link);
-    #     }""", url)
-    #     download = download_info.value
-
     # # Save the download
     # download.save_as(download_path)
     time.sleep(5)

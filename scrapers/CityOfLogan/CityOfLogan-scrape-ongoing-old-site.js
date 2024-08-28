@@ -23,11 +23,12 @@ const customPuppeteerLaunchOptions = {
     defaultNavigationTimeout: 90 * 1000,
     __clickUsingEvaluate: true,
     defaultTimeout: 90 * 1000,
-    scraperId: 12
+    scraperId: 12,
+    headless: false
 }
 
 let loginDetails = {
-    loginUrl: 'https://billpay.loganutah.gov',
+    loginUrl: 'https://nwweb.loganutah.org/eSuite.Utilities/Default.aspx',
     usernameSelector: "input[name*='UserName']",
     passwordSelector: "input[name*='Password']",
     loginButtonSelector: 'input[name*="Login"]',
@@ -38,7 +39,7 @@ let loginDetails = {
 };
 
 const dashboardSelectors = {
-    accountHistoryUrl: 'https://nwweb.loganutah.gov/eSuite.Utilities/AccountHistory/Default.aspx',
+    accountHistoryUrl: 'https://nwweb.loganutah.org/eSuite.Utilities/AccountHistory/Default.aspx',
     pdfLink: 'https://nwweb.loganutah.gov/eSuite.Utilities/ViewBill/GetPdfData.aspx?billid=___BILL_ID___&isexception=False',
     accountsSelectionDiv: '[id*="accountSelection"]',
     accountListItemSelector: '[id*="_accountSelection"] li',
@@ -86,6 +87,7 @@ async function scrapeGlobalAccount(page, account) {
     await page.goto(dashboardSelectors.accountHistoryUrl, {waitUntil: 'networkidle0'});
     // fetch the list of accounts
     let accountsList = await page.evaluate(() => window.uxUtilityAccountsData?.reverse() || []); // we need reverse() here to not skip the account which is already selected (& avoid any potential special treatment)
+    console.log("accountsList", accountsList)
     accountsList = accountsList.filter(a => !onIssueAccountNums.includes(a.AccountNumber))
     if (!accountsList.length) {
         debug(`[${account.online_access_username}]: No accounts found. Exiting..`);
@@ -187,12 +189,14 @@ async function getMostRecentInvoiceFromInvoicesHistoryPage(page, account) {
         ]);
 
         // get the file name from the response headers
+        
         const contentDispositionHeader = response.headers()['content-disposition'];
         if (contentDispositionHeader) {
             debug(contentDispositionHeader)
             invoiceFileNameFromServer = contentDispositionHeader.split('filename=')[1]?.replace(/"/g, '');
         }
         if (!invoiceFileNameFromServer) {
+            debug(`Could not find content-disposition header:`, response.headers())
             debug(`[${account.AccountNumber}]: could not parse the invoice's file name!`);
             return;
         }
