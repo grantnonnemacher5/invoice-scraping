@@ -1,11 +1,11 @@
-& .\exec\do_virginia_natural_gas.ps1 # this runs first because files mismatch in the middle of the night
-& .\exec\do_atmos.ps1
-& .\exec\do_bahamas_power_and_light.ps1 # all end of the month
-& .\exec\do_city_of_ankeny.ps1
-& .\exec\do_city_of_bloomington.ps1 # new, check # needs customer # support (w captcha likely)
-& .\exec\do_city_of_corinth.ps1 
-& .\exec\do_city_of_logan.ps1 
-& .\exec\do_city_of_minneapolis.ps1 
+# & .\exec\do_virginia_natural_gas.ps1 # this runs first because files mismatch in the middle of the night
+# & .\exec\do_atmos.ps1
+# & .\exec\do_bahamas_power_and_light.ps1 # all end of the month
+# & .\exec\do_city_of_ankeny.ps1
+# & .\exec\do_city_of_bloomington.ps1 # new, check # needs customer # support (w captcha likely)
+# & .\exec\do_city_of_corinth.ps1 
+# & .\exec\do_city_of_logan.ps1 
+# & .\exec\do_city_of_minneapolis.ps1 
 & .\exec\do_columbia.ps1 # new, check
 & .\exec\do_comed.ps1 # new, check
 & .\exec\do_coned.ps1 # new, check
