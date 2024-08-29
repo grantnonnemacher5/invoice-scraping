@@ -123,14 +123,17 @@ async function getFileNameMatchingRegex(directoryPath, regex) {
     return matchingFiles[0];
 }
 
-async function getAccounts(utility_company_id, options = {}) {
+async function getAccounts(filter, options={}) {
+    if (typeof filter === 'number') {
+        filter = { utility_company_id: filter };
+    }
     const {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES, filterCb} = options;
     let accounts = await db("utility_account_meters as uam")
         .join("utility_accounts as ua", "uam.utility_account_id", "ua.id")
         .where("delivery_method", "LIKE", "%online%")
         .whereIn("ua.status", ["Active"])
         .whereIn("uam.status", ["Active"])
-        .andWhere({utility_company_id})
+        .andWhere(filter)
         .andWhere("uam.billing_status", "!=", "Login Issue")
         .andWhere("uam.billing_status", "!=", "Account Update")
         .orderBy("latest_invoice_date")
