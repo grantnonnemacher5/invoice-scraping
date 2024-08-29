@@ -9,14 +9,15 @@
 # & .\exec\do_city_of_corinth.ps1 
 # & .\exec\do_city_of_logan.ps1 
 # & .\exec\do_city_of_minneapolis.ps1 
-# & .\exec\do_columbia.ps1 # new, check
-# & .\exec\do_comed.ps1 # new, check
-# & .\exec\do_coned.ps1 # new, check
+& .\exec\do_columbia.ps1 # new, check
+& .\exec\do_comed.ps1 # new, check
+& .\exec\do_coned.ps1 # new, check
 # & .\exec\do_constellation.ps1 # not on yet 50
-# & .\exec\do_denton_county_freshwater_6_7.ps1 
-# & .\exec\do_denton.ps1
+& .\exec\do_denton_county_freshwater_6_7.ps1 
+& .\exec\do_denton.ps1
 # & .\exec\do_direct_energy.ps1  # not on yet 100+
 & .\exec\do_dominion_east_ohio.ps1
+& .\exec\do_dominion_north_carolina_power.ps1
 & .\exec\do_dominion_virginia_power.ps1 
 & .\exec\do_duke_energy.ps1  # not on yet 50
 & .\exec\do_florida_keys_aqueduct_authority.ps1
