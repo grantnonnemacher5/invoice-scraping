@@ -16,6 +16,7 @@ const customPuppeteerLaunchOptions = {
     args: ['--start-maximized'],
     __clickUsingEvaluate: true,
     defaultTimeout: 120 * 1000,
+    headless: false
 }
 
 let loginDetails = {
@@ -37,6 +38,8 @@ const dashboardSelectors = {
     accountNumberSelector: '.nav-account-link:not(.merger-nav-account-link) .account-number',
     accountStatusSelector: '.nav-account-link:not(.merger-nav-account-link) .account-status',
     goToAccountSummarySelector: '.nav-account-link:not(.merger-nav-account-link) a[href="#accountSummary"]',
+    viewBillSelector: '#viewBill',
+    downloadBillSelector:'#core_view_form_Button_2',
     downloadedPDFSelector: 'a.download-pdf-link',
     downloadedPDFInitialName: "Document.pdf",
     fplDashboardLink: "https://www.fpl.com/content/fplgp/us/en/my-account/account-history.html?icid=HCTL05",
@@ -107,13 +110,14 @@ async function scrapePageAccounts(page, index = 1) {
     const accountsLength = await page.$$eval(dashboardSelectors.accountItemSelector, el => el.length);
     debug(`[${loginDetails.online_access_username}]: Found ${accountsLength} accounts`);
 
-    for (let i = 0; i < accountsLength && i < dashboardSelectors.maxAccountsFromEachPage; i++) {
+    for (let i = 0; i < accountsLength; i++) {
         debug(`[${loginDetails.online_access_username}]: Scrape account ${i + 1}/${accountsLength} from page ${index} | start`);
 
         await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
         await goToAccountSelectionPageUntilItsProperlyDisplayed(page);
 
         try {
+            debug("Starting try block")
             const accountItemSelector = 'ul li:nth-child(' + (i + 1) + ') ';
             await page.waitForSelector(accountItemSelector);
 
@@ -132,10 +136,15 @@ async function scrapePageAccounts(page, index = 1) {
             }
 
             debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} has recent bills`);
-            await page.waitForSelector(dashboardSelectors.downloadedPDFSelector, {timeout: 30000});
+            await page.waitForSelector(dashboardSelectors.viewBillSelector, {timeout: 60000});
+
+            await Promise.all([
+                browserHelper.elementClickUsingEvaluate(dashboardSelectors.viewBillSelector),
+                page.waitForSelector(dashboardSelectors.downloadBillSelector, {timeout: 120000})
+            ]);
 
             const [, response] = await Promise.all([
-                browserHelper.elementClickUsingEvaluate(dashboardSelectors.downloadedPDFSelector),
+                browserHelper.elementClickUsingEvaluate(dashboardSelectors.downloadBillSelector),
                 page.waitForResponse(response => response.url().includes(dashboardSelectors.billIsBeingDownloadedApiPath) && response.status() === 200)
             ]);
             debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill is being downloaded`);
