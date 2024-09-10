@@ -20,7 +20,7 @@ const customPuppeteerLaunchOptions = {
     __customUserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36 Edg/119.0.0.0",
     __clickUsingEvaluate: true,
     defaultNavigationTimeout: 180 * 1000, // this website take long to load, at least when I use NordVPN
-    __scrapeHiddenBills: false,
+    __scrapeHiddenBills: true,
     __downloadPath: null,
     __enablePageDebugging: false, // useful to debug the page screenshot and html
     scraperId: 15,
@@ -44,7 +44,7 @@ const dashboardSelectors = {
     expandCollapseAccountsInfoDivs: '#dvExpandCollapse .btn-expand',
     accountInfoDiv: ".row[id*='accountInfo']",
     viewBillLink: "#hlViewBill",
-    accountNum: "p > span[data-bind*='text:AccountBasicData']",
+    accountNum: "p > span[data-bind*='text:AccountBasicData'],.detail-box.account-box p span[data-bind='text: AccountBasicDataInfo.AccountNumberWithCheckDigit']",
     accountNumberInsideGlobalAccountRow: 'p > span',
     accountsRows: '[id*=HasAccess]',
     billHrefSelector: '[href*="/billing/ViewBillPdf?"]',
@@ -104,7 +104,8 @@ async function scrapeBillsFromPage(page, index, account) {
             await page.goto(`https://myaccount.centerpointenergy.com/MyAccounts/Index?pageIndex=${index - 1}`);
         }
         await page.waitForSelector(`${dashboardSelectors.accountInfoDiv},${dashboardSelectors.viewBillLink}`);
-        if (await page.$(dashboardSelectors.viewBillLink)) {
+        const viewBillLink = await page.$(dashboardSelectors.viewBillLink)
+        if (viewBillLink) {
             // Start Generation Here
             const acctNum = await page.$eval(dashboardSelectors.accountNum, el => el.textContent.replace(/\s/g, ""));
             const billPdfHref = await page.$eval(dashboardSelectors.viewBillLink, element => element?.getAttribute('href'));
@@ -133,8 +134,10 @@ async function scrapeBillsFromPage(page, index, account) {
         await randomSleepDuration(debug);
         await browserHelper.debugCurrentPage("Scraping bill from page", index);
         const accountsWithAccess = await page.$$(dashboardSelectors.accountsRows);
+        
         for (let j = 0; j < accountsWithAccess.length; j++) {
             const accountNumber = await accountsWithAccess[j].$eval(dashboardSelectors.accountNumberInsideGlobalAccountRow, element => element?.textContent?.replace(/\s/g, ''))
+            console.log(`considering ${accountNumber}`)
             if (!accountNumber) {
                 debug("Could not parse account number!");
                 continue;

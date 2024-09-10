@@ -18,7 +18,7 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     scraperId: 7, // TODO update this
     __customLoginWaitOptions: {timeout: 60 * 1000},
-    headless: false
+    // headless: false
 }
 
 let loginDetails = {
@@ -53,7 +53,7 @@ async function main() {
 
     const {uniqueAccounts, acctNums} = await getAccounts(193, {dateThreshold: 5});
 
-    for (const account of uniqueAccounts.slice(2)) {
+    for (const account of uniqueAccounts) {
         const baseError = {
             utility_company_scraper_id: 7, //TODO: Update this
             online_access_username: account.online_access_username

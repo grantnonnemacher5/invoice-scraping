@@ -23,7 +23,11 @@ const customPuppeteerLaunchOptions = {
     __requiresStealth: true,
     defaultNavigationTimeout: 120 * 1000,
     defaultTimeout: 120 * 1000,
-    scraperId: 4
+    scraperId: 4,
+    // headless: false,
+    // defaultViewport: null,
+    // userDataDir: `${process.cwd()}\\chrome-data-dir`,
+    // args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
 }
 
 let loginDetails = {
@@ -77,7 +81,7 @@ async function main() {
             num => !savedAccounts.includes(num.replace(/ /ig, ""))
         )
     )
-    for (let account of uniqueAccounts) {
+    for (let account of uniqueAccounts.slice(1)) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         const baseError = {
@@ -192,9 +196,17 @@ async function scrapePortfoliosAccounts(page, acctNums) {
             debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: already selected portfolio...`);
         } else {
             debug(`[${loginDetails.online_access_username}][Portfolio: ${portfolio}]: Clicking on portfolio...`);
-            await randomSleepDuration(debug)
+            await randomSleepDuration(debug, 15, 20)
+            debug("About to click portfolio select")
             await page.click(dashboardSelectors.selectPortfoliosSelector);
-            await page.waitForSelector(dashboardSelectors.selectPortfolioSelector, {visible: true});
+            debug("clicked selector")
+            // await page.waitForSelector(dashboardSelectors.selectPortfolioSelector, {visible: true});
+            await randomSleepDuration(debug, 20,30)
+            if (!(await browserHelper.isElementIsVisible(await page.$(dashboardSelectors.selectPortfolioSelector)))) {
+                await page.click(dashboardSelectors.selectPortfoliosSelector);
+                await randomSleepDuration(debug, 20,30)
+            
+            }
             const portfolioItem = await browserHelper.getElementByTextContent(portfolio, dashboardSelectors.selectPortfolioSelector);
             const [response] = await Promise.all([
                 page.waitForResponse(response => response.url().includes(dashboardSelectors.portfolioAccountsBillsApiPath) && response.request().method() === 'POST' && response.status() === 200),

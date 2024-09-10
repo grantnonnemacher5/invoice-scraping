@@ -178,7 +178,7 @@ class BrowserHelper {
             await page.setUserAgent(userAgent);
         }
         await page.goto(loginDetails.loginUrl, this.__customLoginWaitOptions);
-        await randomSleepDuration(this.__debug);
+        await randomSleepDuration(this.__debug, 5,10);
         await page.waitForSelector(loginDetails.usernameSelector, {
             visible: true,
             timeout: this.defaultNavigationTimeout

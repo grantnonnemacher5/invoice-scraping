@@ -33,7 +33,7 @@ let loginDetails = {
 const dashboardSelectors = {
     fromDateSelector: 'select[name="periodf"]',
     goButtonSelector: 'input.gobutton',
-    invoiceTableRowSelector: 'tr.cellanybgcolor',
+    invoiceTableRowSelector: 'tr.cellanybgcolor,tr.cellaltbgcolor',
     accountNumberInputSelector: 'input[name="acctno"]',
     billDetailsSelector: 'a[data-id="Bill_Detail"]',
     maxYearsBack: 5
@@ -41,11 +41,11 @@ const dashboardSelectors = {
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
-const customerNames = ["Valley Health", "Medstar Health"]
+const customerNames = ["Medstar Health", "Valley Health", ]
 
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
-    const {uniqueAccounts, acctNums} = await getAccounts({online_access_url: "https://portal.capturis.com/web//cihtm/cih.htm"}); // TODO: update the id!
+    const {uniqueAccounts, acctNums} = await getAccounts({online_access_url: "https://portal.capturis.com/web//cihtm/cih.htm"}, {dateThreshold: 32}); // TODO: update the id!
 /*
     const uniqueAccounts = [{
         online_access_username: "utilities@energyprint.com",
@@ -56,6 +56,8 @@ async function main() {
     for (let account of uniqueAccounts.filter(acc => /capturis/.test(acc.online_access_url) )) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
+        loginDetails.accountsNumbers = acctNums;
+        console.log(acctNums)
         for (let customerName of customerNames) {
 
             loginDetails.capturisAccountSelectName = customerName;

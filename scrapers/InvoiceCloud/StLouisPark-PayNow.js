@@ -26,13 +26,22 @@ const startUrl = "https://www.invoicecloud.com/portal/(S(jofd1iob3qrmncrylu22utd
 
 async function main() {
 
+  console.log(await db("utility_accounts")
+  .where("delivery_method", "LIKE", "%online%")
+  .whereIn("status", ["Active", "Onboarding"])
+  .andWhere('utility_company_id', '=', 79)
+  .andWhere('locating_instructions', 'LIKE', "%pay now%")
+  .select("online_access_username", "online_access_password", "acct_num").toSQL())
+
   const accounts = await db("utility_accounts")
   .where("delivery_method", "LIKE", "%online%")
   .whereIn("status", ["Active", "Onboarding"])
   .andWhere('utility_company_id', '=', 79)
   .andWhere('locating_instructions', 'LIKE', "%pay now%")
   .select("online_access_username", "online_access_password", "acct_num")
-  const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username )
+  const uniqueAccounts = accounts || arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username )
+
+  console.log(uniqueAccounts)
 
   for (let account of uniqueAccounts) {
     const {online_access_password, online_access_username} = account

@@ -25,6 +25,8 @@ async function main() {
      }); // headless: false will show the browser UI
     const page = await browser.newPage();
 
+    // await sleep(1000000)
+
     // Navigate to the login page
 
 

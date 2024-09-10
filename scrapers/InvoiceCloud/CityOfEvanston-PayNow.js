@@ -58,7 +58,7 @@ async function main() {
       args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
     }); // headless: false will show the browser UI
 
-    const page = await browserHelper.getPage();
+    const page = await browser.newPage();
     
     await page.goto(startUrl);
 

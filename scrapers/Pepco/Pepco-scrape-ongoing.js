@@ -137,6 +137,7 @@ async function scrapeGlobalAccount(page) {
         } catch(e) {
             debug(`[${loginDetails.online_access_username}] ERROR: error scraping account [${accountsToScrape[i].accountNumber}]`)
            await savePuppeteerError(baseError, e)
+           await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
            await page.goto(dashboardSelectors.selectAccountUrl, {waitUntil: 'networkidle0'});
         }
     }
@@ -286,7 +287,7 @@ async function downloadBill(page, accountNumber) {
     debug(`[${loginDetails.online_access_username}][${accountNumber}] locating download bill anchor...`);
     const downloadPDFAnchor = await page.$(dashboardSelectors.downloadBillSelector);
     debug(`[${loginDetails.online_access_username}][${accountNumber}] locating download bill anchor... OK.. Clicking it...`);
-
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
     const [, response] = await Promise.all([
         downloadPDFAnchor.click(),
         page.waitForResponse(response => response.url().includes(dashboardSelectors.downloadPDFApiPath) && response.status() === 200)
