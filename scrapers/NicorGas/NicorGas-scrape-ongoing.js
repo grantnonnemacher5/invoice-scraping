@@ -165,7 +165,7 @@ async function scrapeAccount(page, account) {
     const targetFileName = `${vendor}_${accountNumber}_${billDate || 'InvoiceDateNotFound'}${billId ? '_' + billId : ''}.pdf`;
     debug(`[${account.accountNumber}]: billDate: ${billDate}, billId: ${billId}, accountNumber: ${accountNumber}, targetFileName: ${targetFileName}`);
     await randomSleepDuration(debug, 2, 3)
-
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     debug(`[${account.accountNumber}]: downloading the bill`);
     // download the bill
     await Promise.all([
