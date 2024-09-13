@@ -92,7 +92,7 @@ async function scrapeGlobalAccount(page, account) {
     await scrapePageAccounts(page, pageIndex);
 
 
-    while ((await page.$(dashboardSelectors.paginationNextPageEnabledSElector)) !== null && pageIndex <= (dashboardSelectors.maxPageToScrape - 1)) {
+    while ((await page.$(dashboardSelectors.paginationNextPageEnabledSElector)) !== null) {
         pageIndex++;
         await goToNextPage(page, pageIndex);
         await scrapePageAccounts(page, pageIndex);
@@ -107,7 +107,7 @@ async function scrapePageAccounts(page, index = 1) {
     const accountsLength = await page.$$eval(dashboardSelectors.accountItemSelector, el => el.length);
     debug(`[${loginDetails.online_access_username}]: Found ${accountsLength} accounts`);
 
-    for (let i = 0; i < accountsLength && i < dashboardSelectors.maxAccountsFromEachPage; i++) {
+    for (let i = 0; i < accountsLength; i++) {
         debug(`[${loginDetails.online_access_username}]: Scrape account ${i + 1}/${accountsLength} from page ${index} | start`);
 
         await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
