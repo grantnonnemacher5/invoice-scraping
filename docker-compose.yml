@@ -12,9 +12,7 @@ services:
       - ./scrapers:/home/myuser/scrapers
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
-    command: [ "npm","run","start:capturis" ]
-
-
+    command: [ "npm","run","start:fpl" ]
 
     tty: true
     stdin_open: true
