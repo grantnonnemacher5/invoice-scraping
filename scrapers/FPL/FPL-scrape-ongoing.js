@@ -8,6 +8,7 @@ const {
     getAccounts, waitUntilFilesExist, ensureFileIsSavedWithCorrectName, deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
 const {savePuppeteerError} = require("../../helpers/errorHelpers");
+const { random } = require("lodash");
 
 const company = getCompanyNameFromFile(__filename);
 
@@ -16,7 +17,7 @@ const customPuppeteerLaunchOptions = {
     args: ['--start-maximized'],
     __clickUsingEvaluate: true,
     defaultTimeout: 120 * 1000,
-    headless: false
+    // headless: false
 }
 
 let loginDetails = {
@@ -24,7 +25,7 @@ let loginDetails = {
     usernameSelector: "#emailOrUserId",
     passwordSelector: "#pwd",
     loginButtonSelector: "#loginButton",
-    loginSuccessSelector: "#nav-bar-logout, div.accounts-info, .accounts-sort, div.accounts-header, .accounts-tools .views, [data-enable='nav-account-links-blocks']",
+    loginSuccessSelector: "body, #nav-bar-logout, div.accounts-info, .accounts-sort, div.accounts-header, .accounts-tools .views, [data-enable='nav-account-links-blocks']",
     badCredentialsSelector: ".v-alert--outline.error--text span",
     invalidFormDataEntered: '.label.error--text',
     utility_company_scraper_id: 10, // TODO update
@@ -44,6 +45,7 @@ const dashboardSelectors = {
     downloadedPDFInitialName: "Document.pdf",
     fplDashboardLink: "https://www.fpl.com/content/fplgp/us/en/my-account/account-history.html?icid=HCTL05",
     accountsSelectionPageLink: "https://www.fpl.com/my-account/account-landing.html",
+    multiDashboardLink: "https://www.fpl.com/my-account/multi-dashboard.html",
     accountsSelectionPagePartialLink: '/my-account/account-landing.html',
     billIsBeingDownloadedApiPath: '/document-api/resources/',
     accountSummaryLoadedApiPath: '/bill-history?',
@@ -70,7 +72,9 @@ async function main() {
         }
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, account);
+            debug("Logged in")
+            await randomSleepDuration(debug, 3,5)
+            await scrapeGlobalAccount(browserHelper.page, account, acctNums);
         } catch (err) {
             debug("Error scrapping account: ", err)
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
@@ -80,25 +84,24 @@ async function main() {
     }
 
     await browserHelper.closeBrowser();
+    process.exit();
 }
 
-async function scrapeGlobalAccount(page, account) {
+async function scrapeGlobalAccount(page, account, acctNums) {
 
     debug(`[${loginDetails.online_access_username}]: Scrape global account`);
     // FPL region
 
-    await goToFplDashboard(page);
+    for (let acctNum of account.acct_nums) {
+        try {
 
-    let pageIndex = 1;
+            debug(`[${loginDetails.online_access_username}]: Scraping ${acctNum}`) 
+            await goToFplDashboard(page);
+            await enterAccountNumberAndClick(page, acctNum)
+        } catch(e) {
+            console.log(`Error scraping ${acctNum}`)
+        }
 
-    // scrape 1st page accounts
-    await scrapePageAccounts(page, pageIndex);
-
-
-    while ((await page.$(dashboardSelectors.paginationNextPageEnabledSElector)) !== null && pageIndex <= (dashboardSelectors.maxPageToScrape - 1)) {
-        pageIndex++;
-        await goToNextPage(page, pageIndex);
-        await scrapePageAccounts(page, pageIndex);
     }
 }
 
@@ -172,6 +175,7 @@ async function scrapePageAccounts(page, index = 1) {
 }
 
 async function overrideSubmitFormPromise(loginButtonSelector) {
+    debug("Hi in overrideSubmitFormPromise")
 
     await this.page.setViewport({width: 1920, height: 1080, deviceScaleFactor: 2});
 
@@ -183,7 +187,7 @@ async function overrideSubmitFormPromise(loginButtonSelector) {
 
     if (this.page.url().includes(dashboardSelectors.accountsSelectionPagePartialLink)) {
         debug(`[${loginDetails.online_access_username}]: We're logged in and on the account selection page start`);
-        await reloadUntilPageProperlyDisplayed(this.page, dashboardSelectors.accountItemSelector);
+        // await reloadUntilPageProperlyDisplayed(this.page, dashboardSelectors.accountItemSelector);
         debug(`[${loginDetails.online_access_username}]: We're logged in and on the account selection page end`);
     }
 }
@@ -208,9 +212,47 @@ async function goToNextPage(page, pageIndex) {
 
 async function goToFplDashboard(page) {
     debug(`[${loginDetails.online_access_username}]: goToFplDashboard`);
-    await page.goto(dashboardSelectors.fplDashboardLink);
-    await reloadUntilPageProperlyDisplayed(page, dashboardSelectors.accountItemSelector);
+    // await page.goto(dashboardSelectors.fplDashboardLink);
+    await randomSleepDuration(debug, 5, 10)
+    console.log("Going to multiDashboard")
+    await page.goto(dashboardSelectors.multiDashboardLink);
+    await randomSleepDuration(debug, 5, 10)
     debug(`[${loginDetails.online_access_username}]: goToFplDashboard done`);
+}
+
+async function enterAccountNumberAndClick(page, accountNumber) {
+    const searchBoxSelector = "input[name='smartSearchField']"
+    await page.type(searchBoxSelector, accountNumber.replace("-", ""));
+    await randomSleepDuration(debug, 3, 5)
+    const accountNumberLink = "a.account-number-link"
+    browserHelper.elementClickUsingEvaluate(accountNumberLink)
+    await randomSleepDuration(debug, 10,15)
+    
+    const viewBillSelector = ".q-btn.q-btn-item.non-selectable.no-outline.q-btn--outline.q-btn--rectangle.text-primary.q-btn--actionable.q-focusable.q-hoverable.nee-fpl-btn-lg.u-mb-md"
+    browserHelper.elementClickUsingEvaluate(viewBillSelector)
+    await randomSleepDuration(debug, 10,15)
+    const downloadLinkSelector = ".downloadBill button"
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
+
+    const [, response] = await Promise.all([
+        browserHelper.elementClickUsingEvaluate(downloadLinkSelector),
+        page.waitForResponse(response => response.url().includes(dashboardSelectors.billIsBeingDownloadedApiPath) && response.status() === 200)
+    ]);
+    debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill is being downloaded`);
+
+    await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedPDFInitialName]);
+    debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill downloaded`);
+    const json = await response.json();
+    const billDate = json.data.billDate;
+    debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill date: ${billDate}`);
+    const billFileName = `${company}_${accountNumber}_${billDate}.pdf`;
+    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, dashboardSelectors.downloadedPDFInitialName);
+    debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill ${billFileName} saved`);
+
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
+    await browserHelper.closeAboutBlankPages();
+
+
 }
 
 async function reloadUntilPageProperlyDisplayed(page, selector) {

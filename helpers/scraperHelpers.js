@@ -143,6 +143,11 @@ async function getAccounts(utility_company_id, options = {}) {
     accounts = accounts.filter( a => !a.latest_invoice_date || (new Date(a.latest_invoice_date) < thresholdDate) )
     console.log("accounts after date filter:", accounts.length, accounts)
 
+    for (let account of accounts) {
+        const {online_access_username} = account
+        account.acct_nums = await db("utility_accounts").where({status: "Active", online_access_username, utility_company_id}).andWhere("latest_invoice_date", "<", thresholdDate).pluck("acct_num")
+    }
+
     const acctNums = accounts
             .filter( a => !(EXCLUDED_WEBSITES || []).includes(a.online_access_url))
             .filter( a => !(EXCLUDED_USERNAMES || []).includes(a.online_access_username))
