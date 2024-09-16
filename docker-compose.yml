@@ -12,7 +12,9 @@ services:
       - ./scrapers:/home/myuser/scrapers
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
-    command: [ "npm","run","start:coserv" ]
+    command: [ "npm","run","start:capturis" ]
+
+
 
     tty: true
     stdin_open: true
