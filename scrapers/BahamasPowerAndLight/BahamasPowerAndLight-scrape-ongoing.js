@@ -147,7 +147,7 @@ async function clickOnLatestBillLinkIfItExists(page) {
         await Promise.all(
             [
                 browserHelper.elementClickUsingEvaluate(dashboardSelectors.viewLatestBillLinkSelector),
-                page.waitForNavigation({waitUntil: 'networkidle0'})
+                randomSleepDuration(debug, 50, 50)
             ]
         )
         return true;

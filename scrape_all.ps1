@@ -17,6 +17,7 @@
 & .\exec\do_dominion_east_ohio.ps1
 & .\exec\do_florida_keys_aqueduct_authority.ps1
 & .\exec\do_french_broad_electric.ps1 # all third - 4th week of month
+& .\exec\do_lcmua.ps1
 & .\exec\do_midamerican.ps1
 & .\exec\do_minnesota_energy_resources.ps1
 & .\exec\do_mustang.ps1 # all first of the month

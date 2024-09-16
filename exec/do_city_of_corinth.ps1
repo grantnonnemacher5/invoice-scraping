@@ -1,18 +1,7 @@
-# # Get the current date
-# $currentDate = Get-Date
+$s3Dir = 'CityOfCorinth'
 
-# # Extract the day part of the date
-# $day = $currentDate.Day
+python .\scrapers\$s3Dir\$s3Dir-scrape-ongoing.py
 
-# if ($day -le 7) {
-  Write-Output "It's the first week of the month."
-  $s3Dir = 'CityOfCorinth'
+.\exec\upload_files.ps1 -localFolder .\pdfs\$s3Dir -scrapeDir $s3Dir
 
-  python .\scrapers\$s3Dir\$s3Dir-scrape-ongoing.py
-
-  .\exec\upload_files.ps1 -localFolder .\pdfs\$s3Dir -scrapeDir $s3Dir
-
-  node .\import\trigger-invoyage-import.js $s3Dir Auto
-# } else {
-#     Write-Output "It's not the first week of the month."
-# }
+node .\import\trigger-invoyage-import.js $s3Dir Auto

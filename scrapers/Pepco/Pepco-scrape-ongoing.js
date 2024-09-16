@@ -275,6 +275,7 @@ async function openLoginPage() {
 }
 
 async function downloadBill(page, accountNumber) {
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
 
     // get the bill date
     debug(`[${loginDetails.online_access_username}][${accountNumber}] getting bill date...`);

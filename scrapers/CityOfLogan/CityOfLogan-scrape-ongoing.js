@@ -93,17 +93,6 @@ async function scrapeGlobalAccount(page, account) {
     }
     debug(`[${account.online_access_username}]: Accounts list: count(${accountsList.length})`, JSON.stringify(accountsList));
 
-    /* sample of accountsList array
-    {
-        "AccountTitle": "205 W 300 S SPKLR",
-        "AccountNumber": "018682-001",
-        "AccountBalance": "$0.00",
-        "AccountId": 14686,
-        "Primary": false,
-        "eBillStatus": "Paper"
-    }
-    */
-
     // loop over the accounts
     for (let i = 0; i < accountsList.length; i++) {
         debug(`[${account.online_access_username}]: START scraping account [${accountsList[i].AccountNumber}]: ${i + 1} of ${accountsList.length} `);

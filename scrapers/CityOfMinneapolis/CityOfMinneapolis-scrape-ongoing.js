@@ -18,6 +18,7 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     scraperId: 7, // TODO update this
     __customLoginWaitOptions: {timeout: 60 * 1000},
+    // headless: false
 }
 
 let loginDetails = {
@@ -40,7 +41,8 @@ const dashboardSelectors = {
     billTableColumnSelector: '#billTable thead th',
     billDateColumnSelector: 'td:nth-child(2)',
     downloadBillAnchorSelector: 'a[onclick*="eBillViewerServlet"]',
-    billTableIframeSelector: "#iframe-BILLINQ"
+    billTableIframeSelector: "#iframe-BILLINQ",
+    accountLengthSelector: 'select[name="accountTable_length"]'
 }
 
 
@@ -161,6 +163,10 @@ async function scrapeAccount(page, account) {
 
 async function getAllAccounts(page) {
     try {
+        if (await page.$(dashboardSelectors.accountLengthSelector)) {
+            await page.select(dashboardSelectors.accountLengthSelector, '100');
+        }
+        
         await page.waitForSelector(dashboardSelectors.accountsTableRowSelector);
         return await page.evaluate((accountsTableRowSelector) => {
             const accountsList = Array.from(document.querySelectorAll(accountsTableRowSelector));
