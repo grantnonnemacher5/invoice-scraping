@@ -484,6 +484,15 @@ class BrowserHelper {
             this.__debug("Input.dispatchMouseEvent timed out. Increase the 'protocolTimeout' error was thrown and bypassed");
         }
     }
+
+    async closeAboutBlankPages() {
+        const pages = await this.page.browser().pages();
+        await Promise.all(pages.map(async page => {
+            if (page.url() === 'about:blank') {
+                await page.close();
+            }
+        }));
+    }
 }
 
 
