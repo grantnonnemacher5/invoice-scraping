@@ -30,7 +30,9 @@ const dashboardSelectors = {
     accountBillsUrl: 'https://myaccount.ladwp.com/ladwp/faces/BillHistory',
     accountSummarySelector: 'td .myAccountWidth.af_panelGroupLayout',
     billsNotificationsTabSelector: '[title="Bill & Notification History"]',
-    accountItemSelector: '[title="Click here to view your account summary"] .af_commandImageLink_text'
+    accountItemSelector: '[title="Click here to view your account summary"] .af_commandImageLink_text',
+    accountsListingRecaptchaSubmitSelector: '.af_commandImageLink [src*="images/ok.png"]',
+    originalAccountNumberSelector: '.accountsummaryscanAccountnum',
 }
 
 let loginDetails = {
@@ -88,6 +90,14 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
         return;
     }
 
+    if (await page.$(dashboardSelectors.accountsListingRecaptchaSubmitSelector)) {
+        debug(`[${loginDetails.online_access_username}]: new recaptcha found! Solving...`);
+        await page.solveRecaptchas();
+        await page.click(dashboardSelectors.accountsListingRecaptchaSubmitSelector);
+    }
+
+    await page.waitForSelector(dashboardSelectors.accountItemSelector);
+
     debug(`[${loginDetails.online_access_username}]: get all available accounts numbers`);
 
     const accounts = await getAllAccounts(page);
@@ -96,13 +106,13 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
 
     for (let i = 0; i < accounts.length; i++) {
 
-        debug(`[${loginDetails.online_access_username}]: START scraping account ${i + 1} of ${accounts.length} | ${accounts[i]}`);
-
         const account = accounts[i];
+
+        debug(`[${loginDetails.online_access_username}]: START scraping account ${i + 1} of ${accounts.length} | ${JSON.stringify(account)}`);
 
         await scrapeAccount(page, account);
 
-        debug(`[${loginDetails.online_access_username}]: END scraping account ${i + 1} of ${accounts.length} | ${accounts[i]}`);
+        debug(`[${loginDetails.online_access_username}]: END scraping account ${i + 1} of ${accounts.length} | ${JSON.stringify(account)}`);
 
         await randomSleepDuration(debug, 5, 6);
 
@@ -116,14 +126,14 @@ async function scrapeAccount(page, account) {
 
         await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
 
-        debug(`[${loginDetails.online_access_username}][${account}]: getting latest bill`);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: getting latest bill`);
 
-        const accountNumber = await openAccountBillsNotificationsPage(page, account);
+        await openAccountBillsNotificationsPage(page, account);
 
         const latestBill = await page.$(dashboardSelectors.latestBillSelector)
 
         if (!latestBill) {
-            debug(`[${loginDetails.online_access_username}][${account}]: No bills found`);
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: No bills found`);
             return;
         }
 
@@ -131,13 +141,13 @@ async function scrapeAccount(page, account) {
 
         const billDate = formatDateToYYYYMMDD(billDateRaw);
 
-        const billFileName = `${vendor}_${accountNumber || account}_${billDate}.pdf`;
+        const billFileName = `${vendor}_${account.originalAccountNumber || account.accountNumber}_${billDate}.pdf`;
         const downloadedFileName = `${billDateRaw}.pdf`;
 
-        debug(`[${loginDetails.online_access_username}][${account}]: Started downloading bill : ${billFileName}`);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Started downloading bill : ${billFileName}`);
         try {
             await filesExist(browserHelper.__downloadPath, [billFileName]);
-            debug(`[${loginDetails.online_access_username}][${account}]: Finished downloading bill (already exists!) : ${billFileName}`);
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Finished downloading bill (already exists!) : ${billFileName}`);
             return;
         } catch (e) {
 
@@ -146,13 +156,13 @@ async function scrapeAccount(page, account) {
 
         await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, downloadedFileName);
 
-        debug(`[${loginDetails.online_access_username}][${account}]: Finished downloading bill : ${billFileName}`);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Finished downloading bill : ${billFileName}`);
 
         await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
     } catch (err) {
         await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
-        debug(`[${loginDetails.online_access_username}][${account}]: Error scraping account`, err);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Error scraping account`, err);
     }
 }
 
@@ -160,7 +170,9 @@ async function getAllAccounts(page) {
     return page.evaluate((selector) => {
         const accountsList = Array.from(document.querySelectorAll(selector));
         return accountsList.map((account) => {
-            return account.innerText?.trim()
+            return {
+                accountNumber: account.innerText.trim(),
+            }
         });
     }, dashboardSelectors.accountItemSelector)
 }
@@ -180,26 +192,29 @@ async function overrideSubmitFormPromise(loginButtonSelector) {
 async function openAccountBillsNotificationsPage(page, account) {
 
     // open accounts list and select account having accountNumber
-    const selectedAccountSelector = `select[title="${account}"]`;
+    const selectedAccountSelector = `select[title="${account.accountNumber}"]`;
     const maxAttempts = 10;
     let attempts_ = 0;
-    let acctNum;
 
     while (attempts_ < maxAttempts && !(await page.$(dashboardSelectors.accountSummarySelector))) {
-        debug(`[${loginDetails.online_access_username}][${account}]: opening Account Bill page`, attempts_ + 1);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: opening Account Bill page`, attempts_ + 1);
         attempts_++
         try {
             await page.goto(loginDetails.loginUrl, {waitUntil: 'load'});
             await page.waitForSelector(dashboardSelectors.accountItemSelector);
             await randomSleepDuration(debug, 2, 3)
-            const element = await browserHelper.getElementByTextContent(account, dashboardSelectors.accountItemSelector)
+            const element = await browserHelper.getElementByTextContent(account.accountNumber, dashboardSelectors.accountItemSelector)
             await element.click();
             await randomSleepDuration(debug, 1, 2)
             await page.waitForSelector(selectedAccountSelector);
-            acctNum = await page.$eval('.accountsummaryscanAccountnum', el => el.textContent);
-            debug('Account Summary page loaded');
+            const originalAccountNumber = await page.$eval(dashboardSelectors.originalAccountNumberSelector, el => el.textContent?.trim());
+            if (account.accountNumber !== originalAccountNumber) {
+                debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: FYI, Account number [${originalAccountNumber}] was renamed to [${account.accountNumber}] by the user!`);
+                account.originalAccountNumber = originalAccountNumber;
+            }
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: 'Account Summary page loaded`);
         } catch (e) {
-            debug('Error loading Account Summary page', e);
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Error loading Account Summary page`, e.message);
         }
     }
     await page.waitForSelector(selectedAccountSelector);
@@ -208,14 +223,14 @@ async function openAccountBillsNotificationsPage(page, account) {
     let attempts = 0;
     while (attempts < maxAttempts && !page.url().includes(dashboardSelectors.accountBillsUrl)) {
         attempts++;
-        debug('opening Bill & Notification History page', attempts + 1);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: opening Bill & Notification History page`, attempts + 1);
         try {
             await browserHelper.clickAndBypassProtocolTimeoutErrorIfNeeded(dashboardSelectors.billsNotificationsTabSelector);
         } catch (e) {
             await randomSleepDuration(debug, 1, 2)
-            debug('opening Bill & Notification History page button clicked');
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: opening Bill & Notification History page button clicked`);
             if (e.message.includes('(DOM.describeNode): Cannot find context with specified id')) {
-                debug('Cannot find context with specified id caught!, Retrying..', attempts + 1);
+                debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Cannot find context with specified id caught!, Retrying..`, attempts + 1);
                 await page.goto(dashboardSelectors.accountBillsUrl);
                 await page.waitForSelector(dashboardSelectors.billsNotificationsTabSelector)
             } else {
@@ -225,8 +240,7 @@ async function openAccountBillsNotificationsPage(page, account) {
         await randomSleepDuration(debug, 1, 2)
     }
 
-    debug('Bill & Notification History page loaded!');
-    return acctNum
+    debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Bill & Notification History page loaded!`);
 }
 
 async function downloadedBill(account, latestBill, downloadedFileName) {
@@ -236,14 +250,14 @@ async function downloadedBill(account, latestBill, downloadedFileName) {
 
     while (attempts++ < downloadAttemptsMaxLimit) {
         await latestBill.$eval(dashboardSelectors.downloadBillAnchorSelector, el => el.click());
-        debug(`[${loginDetails.online_access_username}][${account}]: Downloading bill attempt ${attempts + 1}`);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Downloading bill attempt ${attempts + 1}`);
         try {
             await randomSleepDuration(debug, 5, 5);
             await filesExist(browserHelper.__downloadPath, [downloadedFileName]);
-            debug(`[${loginDetails.online_access_username}][${account}]: file downloaded successfully`);
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: file downloaded successfully`);
             break;
         } catch (e) {
-            debug(`[${loginDetails.online_access_username}][${account}]: file still to be downloaded...`);
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: file still to be downloaded...`);
         }
     }
     await waitUntilFilesExist(browserHelper.__downloadPath, [downloadedFileName], null, 30000);
