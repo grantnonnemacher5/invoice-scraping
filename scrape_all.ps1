@@ -12,6 +12,7 @@
 & .\exec\do_columbia.ps1 # new, check
 & .\exec\do_comed.ps1 # new, check
 & .\exec\do_coned.ps1 # new, check
+& .\exec\do_coserv.ps1 # new, check
 & .\exec\do_constellation.ps1 # not on yet 50
 & .\exec\do_denton_county_freshwater_6_7.ps1 
 & .\exec\do_denton.ps1
@@ -21,6 +22,7 @@
 & .\exec\do_dominion_virginia_power.ps1 
 & .\exec\do_duke_energy.ps1  # not on yet 50
 & .\exec\do_florida_keys_aqueduct_authority.ps1
+& .\exec\do_fpl.ps1
 & .\exec\do_french_broad_electric.ps1 # all third - 4th week of month
 & .\exec\do_ladwp.ps1
 & .\exec\do_lcmua.ps1
