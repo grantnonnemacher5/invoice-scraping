@@ -137,7 +137,7 @@ async function getAccounts(filter, options={}) {
         .andWhere("uam.billing_status", "!=", "Login Issue")
         .andWhere("uam.billing_status", "!=", "Account Update")
         .orderBy("latest_invoice_date")
-        .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date")
+        .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date", "utility_company_id")
 
     
     console.log("accounts before date filter:", accounts.length, accounts)
@@ -148,7 +148,7 @@ async function getAccounts(filter, options={}) {
 
     for (let account of accounts) {
         const {online_access_username} = account
-        account.acct_nums = await db("utility_accounts").where({status: "Active", online_access_username, utility_company_id}).andWhere("latest_invoice_date", "<", thresholdDate).pluck("acct_num")
+        account.acct_nums = await db("utility_accounts").where({status: "Active", online_access_username}).where("utility_company_id", "=", account.utility_company_id).andWhere("latest_invoice_date", "<", thresholdDate).pluck("acct_num")
     }
 
     const acctNums = accounts
