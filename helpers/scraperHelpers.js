@@ -114,6 +114,22 @@ async function deleteFilesWithoutPrefix(directoryPath, prefix) {
     }
 }
 
+async function deleteNonDirectoryFiles(directoryPath) {
+    try {
+        const entries = await fsPromise.readdir(directoryPath, { withFileTypes: true });
+        for (const entry of entries) {
+            if (!entry.isDirectory()) {
+                // await fsPromise.unlink(path.join(directoryPath, entry.name));
+                console.log(`${entry.name} was deleted successfully`);
+            }
+        }
+    } catch (err) {
+        console.error('Error occurred:', err);
+    }
+}
+
+
+
 async function getFileNameMatchingRegex(directoryPath, regex) {
     const files = await fsPromise.readdir(directoryPath);
     const matchingFiles = files.filter(file => regex.test(file));
@@ -193,5 +209,6 @@ module.exports = {
     getAccounts,
     getFileNameMatchingRegex,
     filesExist,
-    askQuestion
+    askQuestion,
+    deleteNonDirectoryFiles
 }
