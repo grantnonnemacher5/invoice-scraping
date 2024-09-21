@@ -9,6 +9,7 @@ const {
     getAccounts
 } = require("../../helpers/scraperHelpers");
 const {DateTime} = require("luxon");
+const db = require("../../data/dw-config")
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -200,11 +201,29 @@ async function scrapeCompanyBills(page, company, account) {
             accountNumber: await invoice.$eval('td:nth-child(3)', element => element?.textContent?.trim()),
             date: DateTime.fromFormat(await invoice.$eval('td:nth-child(4)', element => element?.textContent?.trim()), 'MMMM d, yyyy').toFormat('yyyyMMdd')
         }
+        if (!global.accountNumberCache) {
+            global.accountNumberCache = {};
+        }
+        if (!global.accountNumberCache[invoiceJson.accountNumber]) {
+            const actualEpAccount = await db("utility_accounts").where("locating_instructions", "LIKE", `%${invoiceJson.accountNumber}%`).first();
+            if (actualEpAccount) {
+                debug(`Updating account number using EP data. Acct ${actualEpAccount.acct_num} ID: ${actualEpAccount.id}`);
+                global.accountNumberCache[invoiceJson.accountNumber] = actualEpAccount.acct_num.replace(/\//ig, "");
+            } else {
+                global.accountNumberCache[invoiceJson.accountNumber] = invoiceJson.accountNumber;
+            }
+        }
+
+        invoiceJson.accountNumber = global.accountNumberCache[invoiceJson.accountNumber];
+        
         if (customPuppeteerLaunchOptions.__scrapeOnlyTheMostRecentBillForAccount && accountsWithAnAlreadyScrappedBill.includes(invoiceJson.accountNumber)) {
-            debug('[', company.name, '] : Found another bill [', invoiceJson.invoiceNumber, '] for account [', invoiceJson.accountNumber, ']. To enable scraping such bills please disable __dontScrapeMoreThanASingleBillForAccount flag.');
+            // debug('[', company.name, '] : Found another bill [', invoiceJson.invoiceNumber, '] for account [', invoiceJson.accountNumber, ']. To enable scraping such bills please disable __dontScrapeMoreThanASingleBillForAccount flag.');
             continue;
         }
         try {
+            // GET EP ACCOUNT NUMBER
+
+
             const targetBillFileName = `${vendor}_${invoiceJson.accountNumber}_${invoiceJson.date}_${invoiceJson.invoiceNumber}.pdf`;
             if ((await invoice.$(dashboardSelectors.viewPdfSelector)) === null) {
                 debug('[', company.name, '] : A bill [', invoiceJson.accountNumber, '] was found for account [', invoiceJson.accountNumber, '] but there\'s no PDF link');

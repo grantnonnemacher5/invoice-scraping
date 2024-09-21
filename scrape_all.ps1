@@ -30,6 +30,7 @@
 & .\exec\do_minnesota_energy_resources.ps1
 & .\exec\do_mustang.ps1 # all first of the month
 & .\exec\do_nicor_gas.ps1
+& .\exec\do_paymentus.ps1
 & .\exec\do_peoples_gas.ps1
 & .\exec\do_pepco.ps1 
 & .\exec\do_puget_sound_energy.ps1 
