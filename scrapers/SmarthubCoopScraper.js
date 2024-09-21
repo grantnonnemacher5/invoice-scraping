@@ -17,6 +17,7 @@ class SmarthubCoopScraper {
         this.vendor = options.vendor;
         this.vendorDomain = options.vendorDomain;
         this.debug = options.debug || debug;
+        this.accounts_filter = options.accounts_filter
         this.utility_company_id = options.utility_company_id;
         this.loginDetails = {
             loginUrl: `https://${this.vendorDomain}.smarthub.coop/ui/#/login`,
@@ -46,7 +47,7 @@ class SmarthubCoopScraper {
         this.browserHelper.submitFormPromise = this.overrideSubmitFormPromise;
         this.browserHelper.loginDetails = this.loginDetails;
 
-        const {uniqueAccounts, acctNums} = await getAccounts(this.utility_company_id);
+        const {uniqueAccounts, acctNums} = await getAccounts(this.utility_company_id, this.accounts_filter);
 
         for (const account of uniqueAccounts) {
             const baseError = {

@@ -6,7 +6,8 @@ const options = {
     vendorDomain: 'myelectric',
     utility_company_id: 1117,
     scraperId: 1, // TODO update this
-    debug: debug
+    debug: debug,
+    accounts_filter: {dateThreshold: 1}
 }
 
 const SangreDeCristoElectricAssociation = new SmarthubCoopScraper(options);

@@ -4,7 +4,7 @@ const fs = require('fs').promises;
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
-const {sleep, getAccounts} = require("../../helpers/scraperHelpers")
+const {sleep, getAccounts, deleteNonDirectoryFiles} = require("../../helpers/scraperHelpers")
 const { DateTime } = require('luxon');
 
 function convertDateToYYYYMMDD(dateString) {
@@ -71,6 +71,7 @@ async function main() {
           await sleep(6000)
           const panelHeadings = await page.$$(".panel-heading")
           for (let panelHeading of panelHeadings) {
+            await deleteNonDirectoryFiles("pdfs/")
             await sleep(2000)
             console.log("I'm clicking")
             const elementId = await page.evaluate(el => el.id, panelHeading);
@@ -90,6 +91,7 @@ async function main() {
               const files = await fs.readdir('pdfs');
               const pdfFile = files.find(file => /^\d+\.pdf$/.test(file));
               await fs.rename(`pdfs/${pdfFile}`, newFileName)
+              await deleteNonDirectoryFiles("pdfs/")
             } catch(e) {
               console.log(e)
               console.log("file not found for ", acctNum)

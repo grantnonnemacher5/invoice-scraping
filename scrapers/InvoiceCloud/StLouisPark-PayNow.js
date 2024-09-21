@@ -5,7 +5,7 @@ const {arrayUniq} = require("../../helpers/arrayHelpers")
 const {sleep, randomSleepDuration} = require("../../helpers/scraperHelpers")
 const { DateTime } = require('luxon');
 const puppeteer = require('puppeteer');
-const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
+const {deleteFileIfExists, waitUntilFilesExist, deleteNonDirectoryFiles} = require("../../helpers/scraperHelpers")
 function isDateWithinLastDay(date) {
   const now = DateTime.now();
 
@@ -44,6 +44,7 @@ async function main() {
   console.log(uniqueAccounts)
 
   for (let account of uniqueAccounts) {
+    await deleteNonDirectoryFiles("pdfs/")
     const {online_access_password, online_access_username} = account
 
     const browser = await puppeteer.launch({ 
@@ -84,6 +85,7 @@ async function main() {
 
     // Click the first 'a.item-first' link in the firstRow
     const firstBillLink = await firstRow.$(selectors.firstBillLink);
+    await deleteNonDirectoryFiles("pdfs/")
     if (firstBillLink) {
         await firstBillLink.click();
     }
