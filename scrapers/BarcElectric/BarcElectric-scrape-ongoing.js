@@ -7,7 +7,7 @@ const options = {
     utility_company_id: 1120,
     scraperId: 1, // TODO update this
     debug: debug,
-    accounts_filter: {dateThreshold: 24}
+    accounts_filter: {dateThreshold: 28}
 }
 
 const barcelectric = new SmarthubCoopScraper(options);
