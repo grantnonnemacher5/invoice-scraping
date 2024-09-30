@@ -61,7 +61,7 @@ async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(company);
     browserHelper.submitFormPromise = overrideSubmitFormPromise
 
-    const {uniqueAccounts, acctNums} = await getAccounts(64);
+    const {uniqueAccounts, acctNums} = await getAccounts(64, {dateThreshold: 28});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -145,6 +145,8 @@ async function scrapePageAccounts(page, index = 1) {
                 browserHelper.elementClickUsingEvaluate(dashboardSelectors.viewBillSelector),
                 page.waitForSelector(dashboardSelectors.downloadBillSelector, {timeout: 120000})
             ]);
+
+            await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
 
             const [, response] = await Promise.all([
                 browserHelper.elementClickUsingEvaluate(dashboardSelectors.downloadBillSelector),

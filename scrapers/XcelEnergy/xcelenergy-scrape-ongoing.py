@@ -75,7 +75,7 @@ def run(playwright, user, passw):
                     # End of  Selection
                     time.sleep(2)
 
-                    tr_elements = page.query_selector_all('tr')
+                    tr_elements = page.query_selector_all('c-ma-bill-history-statements tr')[:4]
                     found = False
                     # Iterate through each tr element
                     for tr in tr_elements:
@@ -100,6 +100,7 @@ def run(playwright, user, passw):
                                 submit_button = cell.query_selector('button[type="button"]')  # pdf download button
 
                                 if submit_button:
+                                    print("Clicking submit button...")
                                     with page.expect_download() as download_info:
                                         submit_button.click()
 
@@ -112,15 +113,14 @@ def run(playwright, user, passw):
                                     new_path = os.path.join(download_path, new_filename)
                                     shutil.move(filepath, new_path)
                                     print(f"Download saved to: {new_path}")
-                                    time.sleep(5)
+                                    time.sleep(3)
                                     found = True
                                     print("Submit button clicked.")
-                                    break
+                                    
                                 else:
                                     print("No submit button found in the cell.")
-                                    break
-                        if found:
-                            break
+                                    
+
                     if not found:
                         print("'Download PDF' not found.")
 

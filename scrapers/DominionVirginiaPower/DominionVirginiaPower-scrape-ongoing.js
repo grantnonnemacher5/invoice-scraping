@@ -71,7 +71,7 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts, acctNums} = await getAccounts(163, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts, acctNums} = await getAccounts(163, {EXCLUDED_USERNAMES, dateThreshold: 29});
 
     const savedFiles = fs.readdirSync(`./pdfs/${vendor}`)
     const savedAccounts = savedFiles.map(f => f.split("_")[1])
@@ -114,6 +114,7 @@ async function scrapeGlobalAccount(page, acctNums) {
     }
     debug(`[${loginDetails.online_access_username}]: (Hidden portfolio) found ${accountsNumbers.length} accounts... `, JSON.stringify(accountsNumbers));
     const accountNumbersToScrape = accountsNumbers.filter(an => acctNums.includes(an))
+    debug(`about to scrape accounts: ${accountNumbersToScrape}`)
     for (let accountNumber of accountNumbersToScrape) {
         await scrapeAccount(page, accountNumber);
     }
