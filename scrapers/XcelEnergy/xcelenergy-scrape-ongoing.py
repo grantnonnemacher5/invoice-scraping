@@ -144,7 +144,9 @@ creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts 
 
 with sync_playwright() as playwright:
     for cred in creds:
-        print(cred)
-        run(playwright,cred['username'],cred['password'])
-
-
+        try:
+            print(cred)
+            run(playwright, cred['username'], cred['password'])
+        except Exception as e:
+            print(f"An error occurred while processing {cred['username']}: {e}")
+            continue  # Go to the next credential in case of an error
