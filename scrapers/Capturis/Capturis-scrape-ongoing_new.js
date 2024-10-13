@@ -4,7 +4,7 @@ const browserHelperClass = require("../../helpers/browserHelper");
 const {
     getCompanyNameFromFile,
     ensureFolderExists, waitUntilFilesExist, ensureFileIsSavedWithCorrectName, deleteFileIfExists, randomSleepDuration,
-    getAccounts,
+    getAccounts, deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
 const {savePuppeteerError} = require("../../helpers/errorHelpers")
 const path = require("path");
@@ -145,12 +145,15 @@ async function scrapeAccount(page, accountNumber) {
 
         const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}_${invoiceNumber}.pdf`;
         debug(`[${loginDetails.online_access_username}][${accountNumber}] - Downloading invoice...`);
+        await deleteFilesWithoutPrefix(this.browserHelper.__downloadPath, vendor)
         await invoicePdf.click();
         debug(`[${loginDetails.online_access_username}][${accountNumber}] - invoice ${targetBillFileName} download started. Waiting for file to save...`);
         await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, loginDetails.invoiceFileNameFromServer]);
         await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, loginDetails.invoiceFileNameFromServer);
         await deleteFileIfExists(path.join(browserHelper.__downloadPath, loginDetails.invoiceFileNameFromServer));
         debug(`[${loginDetails.online_access_username}][${accountNumber}] - invoice ${targetBillFileName} download finished.`);
+
+        
 
         await randomSleepDuration(debug);
     }

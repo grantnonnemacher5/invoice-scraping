@@ -26,6 +26,7 @@
 & .\exec\do_florida_keys_aqueduct_authority.ps1
 & .\exec\do_fpl.ps1
 & .\exec\do_french_broad_electric.ps1 # all third - 4th week of month
+& .\exec\do_georgia_power.ps1
 & .\exec\do_ladwp.ps1
 & .\exec\do_lcmua.ps1
 & .\exec\do_midamerican.ps1

@@ -19,7 +19,17 @@ $keyPrefix = "bill_cache/invoyage/ongoing/$scrapeDir/"
 
 Write-Host "Finding existing objects..."
 $existingObjects = Get-S3Object -BucketName $bucketName -KeyPrefix $keyPrefix
+if ($null -eq $existingObjects) {
+    Write-Host "Error: Unable to retrieve existing objects. Terminating process."
+    exit
+}
 Write-Host "Found objects: $existingObjects"
+if ($existingObjects.Count -gt 0) {
+    Write-Host "First existing object key: $($existingObjects[0].Key)"
+} else {
+    Write-Host "No existing objects found."
+}
+
 
 $localFiles = Get-ChildItem -Path $localFolder -Recurse -Filter $filter | Where-Object { $_.Length -ge $minFileSize * 1024 }
 Write-Host "Looking in $localFolder"

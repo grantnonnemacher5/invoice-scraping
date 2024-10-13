@@ -14,10 +14,11 @@ function isDateWithinLastDay(date) {
 }
 
 const selectors = {
-  firstPageLoad: "#ctl00_ctl00_cphBody_cphBodyLeft_ctrlVSInputs_rptInputs_ctl01_txtValue",
+  firstPageLoad: 'input[type="text"]',
   submitLoginButton: "#ctl00_ctl00_cphBody_cphBodyLeft_btnSearch",
   loginSuccess: "#ctl00_ctl00_cphBody_cphBodyLeft_btnPaySelectedInvoicesTop",
-  firstBillLink: "a.item-first"
+  firstBillLink: "a.item-first",
+  payNowButton: "a[href*='customerlocator.aspx']"
 }
 
 
@@ -43,21 +44,28 @@ async function main() {
       userDataDir: `${process.cwd()}\\chrome-data-dir`,
       args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
     }); // headless: false will show the browser UI
-    const startUrl = "https://www.invoicecloud.com/portal/(S(tkotl0dr4drr1zulwemf1lyx))/2/customerlocator.aspx?iti=42&bg=af2d992d-20da-475d-ae20-d015508b8bbd&vsii=52&return=1"
+    const startUrl = "https://www.invoicecloud.com/lakecitymunicipalutilityauthority"
     const page = await browser.newPage();
     
     await page.goto(startUrl);
-    await sleep(1000)
-    await page.waitForSelector(selectors.firstPageLoad, {timeout: 180000})
+    await sleep(10000)
+    page.waitForSelector(selectors.payNowButton, {timeout: 180000})
+    await Promise.all([
+      await page.click(selectors.payNowButton),
+      page.waitForSelector(selectors.firstPageLoad, {timeout: 180000})
+    ])
     const inputs = await page.$$('input[type="text"]');
     await inputs[0].type(online_access_username);
+    await sleep(1000)
     await inputs[1].type(online_access_password);
+    await sleep(1000)
     
     await Promise.all([
       await page.click(selectors.submitLoginButton),
       page.waitForNavigation({ waitUntil: 'networkidle0' })
     ])
-
+    console.log("Submitted form")
+    await sleep(1000)
     const firstRow = await page.$("tr.odd");
     if (!firstRow) continue
     const billId =  await firstRow.$eval('td:nth-child(3)', td => td.textContent.trim());
