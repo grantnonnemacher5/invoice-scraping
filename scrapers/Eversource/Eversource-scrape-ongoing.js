@@ -60,7 +60,7 @@ async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
     const {uniqueAccounts} = await getAccounts(155, {dateThreshold: 1, EXCLUDED_WEBSITES});
-    for (let account of uniqueAccounts.slice(-1)) {
+    for (let account of uniqueAccounts) {
         const baseError = {
             utility_company_scraper_id: 45, // TODO update this ID
             online_access_username: account.online_access_username,
@@ -79,9 +79,9 @@ async function main() {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
         }
         await browserHelper.closeCurrentContext();
+        debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
     }
 
-    debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
     await browserHelper.closeBrowser();
     process.exit();
 }
