@@ -134,7 +134,13 @@ def run(playwright, user, passw):
         print(f"An error occurred: {e}")
         # todo: record error
     finally:
-        browser.close()
+        print("Attempting to close the browser...")
+        if browser:
+            try:
+                browser.close()
+                print("Browser closed successfully.")
+            except Exception as e:
+                print(f"Failed to close the browser: {e}")
 
 
 unique_accounts, acct_nums = get_creds_from_db(4)
