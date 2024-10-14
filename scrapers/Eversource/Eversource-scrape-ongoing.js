@@ -17,7 +17,6 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     args: [ '--start-maximized'],
     scraperId: 17, //TODO update this
-    headless: false
 }
 
 const askForMfaLaterSelector = '#dt-mfa-askmeagainlater';
