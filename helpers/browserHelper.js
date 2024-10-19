@@ -217,7 +217,11 @@ class BrowserHelper {
             }
             this.__debug("submitted username form successfully");
             await randomSleepDuration(this.__debug);
-            await page.waitForSelector([loginDetails.passwordSelector, loginDetails.badCredentialsSelector].join(), {
+            const selectors = [loginDetails.passwordSelector, loginDetails.badCredentialsSelector];
+            if (loginDetails.selectPasswordAuth) {
+                selectors.push(loginDetails.selectPasswordAuth);
+            }
+            await page.waitForSelector(selectors.join(), {
                 visible: true,
                 timeout: this.defaultNavigationTimeout
             });
@@ -226,6 +230,11 @@ class BrowserHelper {
                 const errorMessage = await badCredentialsElement.evaluate(element => element.textContent);
                 throw new Error("Bad credentials | " + errorMessage);
             }
+        }
+        if (loginDetails.selectPasswordAuth && (await page.$(loginDetails.selectPasswordAuth))) {
+            this.__debug("selectPasswordAuth exists..");
+            await page.click(loginDetails.selectPasswordAuth);
+            await page.waitForSelector(loginDetails.passwordSelector);
         }
 
         await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
@@ -349,7 +358,7 @@ class BrowserHelper {
         // sometimes the downloaded attribute is ignored (different content-disposition header having a different name etc..) so we must check whether one of the files exists
         await waitUntilFilesExist(this.__downloadPath, [downloadedFileName, targetBillFileName]);
 
-        
+
 
         // here at least one of the files must exist
         await ensureFileIsSavedWithCorrectName(this.__downloadPath, targetBillFileName, downloadedFileName);

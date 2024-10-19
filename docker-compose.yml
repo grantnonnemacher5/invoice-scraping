@@ -12,7 +12,7 @@ services:
       - ./scrapers:/home/myuser/scrapers
       - ./helpers:/home/myuser/helpers
       - ./pdfs:/home/myuser/pdfs
-    command: [ "npm","run","start:georgiapower" ]
+    command: [ "npm","run","start:consumersenergy" ]
 
     tty: true
     stdin_open: true
