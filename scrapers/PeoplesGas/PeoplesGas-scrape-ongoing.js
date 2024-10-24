@@ -71,7 +71,7 @@ async function main() {
 
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, loginDetails);
+            await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
@@ -85,14 +85,14 @@ async function main() {
     process.exit();
 }
 
-async function scrapeGlobalAccount(page) {
+async function scrapeGlobalAccount(page, account) {
     await randomSleepDuration(debug, 10,20)
 
     console.log("getting total pages...")
     // dashboardSelectors.totalPagesCount = await getTotalPagesCount(page);
     // console.log("total pages count", dashboardSelectors.totalPagesCount)
-    debug(`[${loginDetails.online_access_username}]: Selecting 50 accounts per page... (to minimize back & fourth navigation)`);
     if (await page.$(dashboardSelectors.itemsPerPageSelectSelector)) {
+        debug(`[${loginDetails.online_access_username}]: Selecting 50 accounts per page... (to minimize back & fourth navigation)`);
         await Promise.all([
             page.select(dashboardSelectors.itemsPerPageSelectSelector, '50'),
             page.waitForNavigation({waitUntil: 'networkidle0'})
@@ -108,7 +108,15 @@ async function scrapeGlobalAccount(page) {
     await randomSleepDuration(debug);
 
     // debug(`[${loginDetails.online_access_username}][page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: START]`);
-    await scrapeAccountsFromPage(page);                                               // <-- scrape 1st page
+    const accountsRows = await page.$$(dashboardSelectors.accountRowSelector);
+    const accountNumbers = accountsRows.length;
+
+    if (accountNumbers) {
+        await scrapeAccountsFromPage(page);                                               // <-- scrape 1st page
+
+    } else {
+        await scrapeAccount(page, account.acct_nums[0])
+    }
     // debug(`[${loginDetails.online_access_username}]:[page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: END`);
 
     while (await page.$(dashboardSelectors.nextPageSelector)) {                       // <-- if there is a next page, scrape it as well
@@ -138,6 +146,9 @@ async function getTotalPagesCount(page) {
 }
 
 async function scrapeAccountsFromPage(page)  {
+
+    debug("Scraping accounts...")
+    await randomSleepDuration(debug, 2,3)
 
     // get the number of accounts on this page
     const accountsRows = await page.$$(dashboardSelectors.accountRowSelector);

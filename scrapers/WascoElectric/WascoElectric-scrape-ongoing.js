@@ -7,7 +7,7 @@ const {
     getCompanyNameFromFile,
     ensureFolderExists,
     waitUntilFilesExist,
-    getAccounts, ensureFileIsSavedWithCorrectName
+    getAccounts, ensureFileIsSavedWithCorrectName, deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
@@ -121,6 +121,7 @@ async function scrapeAccount(page, account) {
         if (!billPDFLinkParsed) {
             return debug(`[${loginDetails.online_access_username}][${account}] Failed to parse bill link...`, billPDFLinkRAW);
         }
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
         debug(`[${loginDetails.online_access_username}][${account}] parsed first bill link...`, billPDFLinkParsed);
         const billFileName = `${vendor}_${account}_${billDate}.pdf`;
         debug(`[${loginDetails.online_access_username}][${account}] Downloading bill...`, billFileName);
@@ -130,6 +131,7 @@ async function scrapeAccount(page, account) {
         debug(`[${loginDetails.online_access_username}][${account}] renaming file`, dashboardSelectors.downloadedFileName, 'to', billFileName);
         await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, dashboardSelectors.downloadedFileName);
         debug(`[${loginDetails.online_access_username}][${account}] Bill downloaded...`, billFileName);
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
     } catch (err) {
         debug(`[${loginDetails.online_access_username}][${account}] Error scraping account...`, err);
     }

@@ -113,8 +113,15 @@ async function scrapeGlobalAccount(page, account) {
 
     await page.goto(dashboardSelectors.billsPageUrlInitial);
     await page.waitForSelector(dashboardSelectors.accountsDropDownSelector);
+    console.log
+    let accounts = await getAllAccounts(page)
+    console.log("Before filter:", accounts.length)
+    console.log("Accounts from web site:", accounts)
+    console.log("Accounts from db:", account.acct_nums)
 
-    const accounts = await getAllAccounts(page);
+    const cleanedDbAccountNumbers = account.acct_nums.map(an => an.replace(/\s/g, ""));
+    accounts = accounts.filter(acc => cleanedDbAccountNumbers.includes(acc.accountNumber.split(' ')[0]));
+    console.log("AFter filter:", accounts.length)
     debug(`[${loginDetails.online_access_username}]: Found ${accounts.length} accounts`, JSON.stringify(accounts));
 
     for (let i = 0; i < accounts.length; i++) {

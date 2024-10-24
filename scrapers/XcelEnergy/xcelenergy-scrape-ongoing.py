@@ -75,14 +75,19 @@ def run(playwright, user, passw):
                     # End of  Selection
                     time.sleep(2)
 
-                    tr_elements = page.query_selector_all('c-ma-bill-history-statements tr')[:4]
+                    tr_elements = page.query_selector_all('c-ma-bill-history-statements tr')
+                    print("tr_elements")
+                    print(tr_elements)
                     found = False
                     # Iterate through each tr element
                     for tr in tr_elements:
 
                         # Select all th and td elements within this tr
                         cell_elements = tr.query_selector_all('th, td')
-
+                        cell_elements_html = [cell.inner_html() for cell in cell_elements]
+                        print("cell_elements HTML")
+                        for html in cell_elements_html:
+                            print(html)
                         # Check the inner text of each cell element
                         for cell in cell_elements:
                             button_element = cell.query_selector("button[name='pdfLink']")
@@ -146,7 +151,7 @@ def run(playwright, user, passw):
 unique_accounts, acct_nums = get_creds_from_db(4)
 print(unique_accounts)
 creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
-
+creds = creds[1:-1]
 
 with sync_playwright() as playwright:
     for cred in creds:

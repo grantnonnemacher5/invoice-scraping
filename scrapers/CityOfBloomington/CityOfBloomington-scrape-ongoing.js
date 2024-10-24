@@ -83,6 +83,7 @@ async function main() {
             const invoiceDate = await page.$eval(".row.text-align-to-bottom-of-row div:nth-child(3)", el => el.innerText.split("\n").pop())
             const acctNum = await page.$eval(".panel-open .col-xs-12.col-sm-8.col-md-9.ng-binding", el => el.innerText.match(/\((\d+)\)/)[0].replace(/[\(\)]/ig, ""))
             console.log("Clicking on the bill link")
+            await deleteNonDirectoryFiles("pdfs/")
             await page.click(`button[ng-click="gotoFirstStatementNumber('/Customer/Bills/Detail', account)"]`)
             await sleep(60000)
             console.log(invoiceDate)
