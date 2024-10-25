@@ -34,7 +34,8 @@
     "start:sangredecristoelectricassociation": "node scrapers/SangreDeCristoElectricAssociation/SangreDeCristoElectricAssociation-scrape-ongoing.js --inspect",
     "start:wascoelectric": "node scrapers/WascoElectric/WascoElectric-scrape-ongoing.js --inspect",
     "start:eversource": "node scrapers/Eversource/Eversource-scrape-ongoing.js --inspect",
-    "start:georgiapower": "node scrapers/GeorgiaPower/GeorgiaPower-scrape-ongoing.js --inspect"
+    "start:georgiapower": "node scrapers/GeorgiaPower/GeorgiaPower-scrape-ongoing.js --inspect",
+    "start:consumersenergy": "node scrapers/ConsumersEnergy/ConsumersEnergy-scrape-ongoing.js --inspect"
   },
   "repository": {
     "type": "git",
