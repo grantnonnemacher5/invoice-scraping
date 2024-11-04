@@ -16,6 +16,7 @@
 & .\exec\do_coned.ps1
 & .\exec\do_coserv.ps1 
 & .\exec\do_constellation.ps1 
+& .\exec\do_consumers_energy.ps1 
 & .\exec\do_denton_county_freshwater_6_7.ps1 
 & .\exec\do_denton.ps1
 # & .\exec\do_direct_energy.ps1  

@@ -8,7 +8,9 @@ param (
     [Parameter(Mandatory=$false)]
     [string]$filter = '*.pdf',  # Default filter selects all PDF files
     [Parameter(Mandatory=$false)]
-    [int]$minFileSize = 20 
+    [int]$minFileSize = 20, 
+    [Parameter(Mandatory=$false)]
+    [string]$fresh = ""
 )
 
 & .\exec\delete_small_files.ps1 -directory $localFolder -sizeThresholdKB 5 # delete blank files outright
@@ -19,15 +21,9 @@ $keyPrefix = "bill_cache/invoyage/ongoing/$scrapeDir/"
 
 Write-Host "Finding existing objects..."
 $existingObjects = Get-S3Object -BucketName $bucketName -KeyPrefix $keyPrefix
-if ($null -eq $existingObjects) {
+if ($null -eq $existingObjects -and -not $fresh) {
     Write-Host "Error: Unable to retrieve existing objects. Terminating process."
     exit
-}
-Write-Host "Found objects: $existingObjects"
-if ($existingObjects.Count -gt 0) {
-    Write-Host "First existing object key: $($existingObjects[0].Key)"
-} else {
-    Write-Host "No existing objects found."
 }
 
 

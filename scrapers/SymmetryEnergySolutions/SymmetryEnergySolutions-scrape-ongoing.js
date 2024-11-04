@@ -57,7 +57,7 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(763);
+    const {uniqueAccounts} = await getAccounts(763, {dateThreshold: 1});
     for (let account of uniqueAccounts) { // todo - filter out ldcaviator accounts
         const baseError = {
             utility_company_scraper_id: 31, // no saved scraper
@@ -99,6 +99,11 @@ async function scrapeGlobalAccount(page, account) {
     const customerOptions = await page.$$eval(`${dashboardSelectors.customerSelector} option`, options => 
       options.map(option => option.value)
     );
+    const customerOptionsTexts = await page.$$eval(`${dashboardSelectors.customerSelector} option`, options => 
+      options.map(option => option.textContent)
+    );
+
+    console.log(customerOptionsTexts)
 
     for (const customerOptionValue of customerOptions) {
       // Select the customer option by its value
@@ -109,6 +114,10 @@ async function scrapeGlobalAccount(page, account) {
       const billingGroupOptions = await page.$$eval(`${dashboardSelectors.billingGroupSelector} option`, options => 
         options.map(option => option.value).filter(o => o.value != "All")
       );
+
+      billingGroupOptions.forEach((option, i) => {
+        console.log(`${i}: ${option}`)
+      })
 
       for (const billingGroupOptionValue of billingGroupOptions) {
         // Select the billing group option by its value
@@ -173,12 +182,14 @@ async function scrapeAccount(page, account) {
 
     await invoiceLinkElement.click()
 
-    await randomSleepDuration(debug, 80, 120)
+    await randomSleepDuration(debug, 10,21)
 
     const files = await fs.readdir('pdfs/SymmetryEnergySolutions/');
-    const downloadRegex = /^[^-]*-[^_]*_.*\.pdf$/;
+    const downloadRegex = /^[^-]*(?<!\d)-[^_]*_.*\.pdf$/;
     const pdfFile = files.find(file => downloadRegex.test(file));
     const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
+    console.log("pdfFile", pdfFile)
+    console.log("targetBillFileName", targetBillFileName)
     
     // there's no unique information about the Invoice number, so we simply use the account name and the invoice's date as the pdf file name
     debug(`[${account.name}]: INFO | billFileName, ${targetBillFileName} | downloadedFilename ${pdfFile}`);
@@ -197,7 +208,7 @@ async function buildAccountFilesFromMasterAccount(fileName) {
   const acctNum = fileName.split("_")[1];
   if (!acctNum) return;
   console.log("Searching for account:", acctNum);
-  const accounts = await db("utility_accounts as ua").where({utility_company_id: 763}).where("locating_instructions", "LIKE", `%${acctNum}%`);
+  const accounts = await db("utility_accounts as ua").where({utility_company_id: 763}).whereIn("status", ["Active", "Onboarding"]).where("locating_instructions", "LIKE", `%${acctNum}%`);
   for (const account of accounts) {
     const newFileName = fileName.replace(acctNum, account.acct_num);
     console.log("Saving...", newFileName);

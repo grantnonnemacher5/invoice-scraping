@@ -45,7 +45,7 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(51);
+    const {uniqueAccounts} = await getAccounts(51, {dateThreshold: 29});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -72,7 +72,9 @@ async function main() {
 async function scrapeGlobalAccount(page, account) {
 
     await openBillsPage(page);
-    const accounts = await getAccountsListFromSelectDiv(page, account);
+    let accounts = await getAccountsListFromSelectDiv(page, account);
+    accounts = accounts.filter(acct => account.acct_nums.some(num => acct.accountNumber.includes(num.replace(/\s/g, ""))))
+
     debug(`[${loginDetails.online_access_username}] Found ${accounts.length} accounts:`, JSON.stringify(accounts));
 
     for (let i = 0; i < accounts.length; i++) {
