@@ -61,6 +61,8 @@ class BrowserHelper {
     }
 
     async updateScreenshot() {
+        if (this.screenshotDisabled) return;
+
         try {
             if (this.page) {
                 const clip = { x: 0, y: 0, width: 1280, height: 2400 }
@@ -235,6 +237,9 @@ class BrowserHelper {
             await this.submitFormPromise(loginButtonSelector);
             await randomSleepDuration(this.__debug);
         } catch (e) {
+            if (page.loginFailedError) {
+                throw new Error("Bad credentials | " + page.loginFailedError);
+            }
             const debugMessage = `Failed to submit login form for ${loginDetails.online_access_username}`
             await this.debugCurrentPage(debugMessage);
             // for bad form entered data like invalid email format and also sometimes for wrong credentials, navigation is not triggered so we must handle these cases as well
@@ -349,7 +354,7 @@ class BrowserHelper {
         // sometimes the downloaded attribute is ignored (different content-disposition header having a different name etc..) so we must check whether one of the files exists
         await waitUntilFilesExist(this.__downloadPath, [downloadedFileName, targetBillFileName]);
 
-        
+
 
         // here at least one of the files must exist
         await ensureFileIsSavedWithCorrectName(this.__downloadPath, targetBillFileName, downloadedFileName);
