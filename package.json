@@ -33,7 +33,8 @@
     "start:barcelectric": "node scrapers/BarcElectric/BarcElectric-scrape-ongoing.js --inspect",
     "start:sangredecristoelectricassociation": "node scrapers/SangreDeCristoElectricAssociation/SangreDeCristoElectricAssociation-scrape-ongoing.js --inspect",
     "start:wascoelectric": "node scrapers/WascoElectric/WascoElectric-scrape-ongoing.js --inspect",
-    "start:georgiapower": "node scrapers/GeorgiaPower/GeorgiaPower-scrape-ongoing.js --inspect"
+    "start:georgiapower": "node scrapers/GeorgiaPower/GeorgiaPower-scrape-ongoing.js --inspect",
+    "start:districtofcolumbiaaaterandsewerauthority": "node scrapers/DistrictOfColumbiaWaterAndSewerAuthority/DistrictOfColumbiaWaterAndSewerAuthority-scrape-ongoing.js --inspect"
   },
   "repository": {
     "type": "git",
