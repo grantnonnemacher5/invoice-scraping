@@ -20,6 +20,7 @@ const customPuppeteerLaunchOptions = {
     __clickUsingEvaluate: true,
     filterAccounts: false,
     scraperId: 7, //TODO: Update this
+    // headless: false
 }
 
 let loginDetails = {
@@ -50,10 +51,10 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts, acctNums} = await getAccounts(73);
+    const {uniqueAccounts, acctNums} = await getAccounts(73, {dateThreshold: 28});
     debug("acctNums", JSON.stringify(acctNums));
 
-    for (let account of uniqueAccounts.filter(ua => /nicorgas/.test(ua.online_access_url))) {
+    for (let account of uniqueAccounts) {
         const baseError = {
             utility_company_scraper_id: 7, //TODO: Update this
             online_access_username: account.online_access_username
@@ -80,7 +81,15 @@ async function main() {
 
 async function scrapeGlobalAccount(page, loginDetails, acctNums) {
 
-    const accounts = await getAccountsToScrape(page, acctNums);
+    let accounts = await getAccountsToScrape(page, acctNums);
+  
+
+    debug(`accounts before filter:`, accounts)
+    debug(`acctNums`, acctNums)
+    accounts = accounts.filter(acc => 
+      acctNums.map(num => num.replace(/[^\d]/g, "").trim()).includes(acc.accountNumber) || acctNums.map(num => num.replace(/[^\d]/g, "").trim().slice(0,-1)).includes(acc.accountNumber)
+    )
+    debug(`accounts:`, accounts)
 
     for (let account of accounts) {
         try {
@@ -135,6 +144,81 @@ async function getAccountsToScrape(page, acctNums) {
 
     return accounts;
 }
+const closeModalIfVisible = async (page) => {
+    const selector = '.close-modal';
+  
+    try {
+      const clickedCount = await page.evaluate((sel) => {
+        const buttons = document.querySelectorAll(sel);
+        if (buttons.length === 0) {
+          console.log('No .close-modal elements found on the page.');
+          return 0;
+        }
+  
+        let clicked = 0;
+  
+        buttons.forEach((el) => {
+          // Skip if element is not in the DOM anymore (stale reference safety)
+          if (!document.body.contains(el)) return;
+  
+          const style = window.getComputedStyle(el);
+          const rect = el.getBoundingClientRect();
+  
+          const isTrulyVisible =
+            style.display !== 'none' &&
+            style.visibility !== 'hidden' &&
+            style.opacity !== '0' &&
+            rect.width > 0 &&
+            rect.height > 0 &&
+            rect.top < window.innerHeight &&
+            rect.bottom > 0;
+  
+          if (isTrulyVisible) {
+            el.click();
+            clicked += 1;
+            console.log(`Clicked visible .close-modal (index ${Array.from(buttons).indexOf(el)})`);
+          }
+        });
+  
+        return clicked;
+      }, selector);
+  
+      if (clickedCount > 0) {
+        console.log(`Successfully clicked ${clickedCount} visible .close-modal button(s).`);
+  
+        // Optional: wait a short time for modals to animate/close
+        // Adjust timeout as needed for your application
+        await page.waitForTimeout(500);
+  
+        // Additional robust wait: ensure no visible .close-modal remains (optional)
+        const stillVisible = await page.evaluate((sel) => {
+          return Array.from(document.querySelectorAll(sel)).some((el) => {
+            if (!document.body.contains(el)) return false;
+            const style = window.getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            return (
+              style.display !== 'none' &&
+              style.visibility !== 'hidden' &&
+              style.opacity !== '0' &&
+              rect.width > 0 &&
+              rect.height > 0
+            );
+          });
+        }, selector);
+  
+        if (stillVisible) {
+          console.log('Warning: Some .close-modal buttons are still visible after clicking.');
+        }
+      } else {
+        console.log('No visible .close-modal buttons were found and clicked.');
+      }
+  
+      return clickedCount;
+    } catch (error) {
+      console.error('Error while attempting to close modals:', error);
+      return 0;
+    }
+  };
 
 async function scrapeAccount(page, account) {
 
@@ -164,9 +248,11 @@ async function scrapeAccount(page, account) {
     const accountNumber = account.accountNumber;
     const targetFileName = `${vendor}_${accountNumber}_${billDate || 'InvoiceDateNotFound'}${billId ? '_' + billId : ''}.pdf`;
     debug(`[${account.accountNumber}]: billDate: ${billDate}, billId: ${billId}, accountNumber: ${accountNumber}, targetFileName: ${targetFileName}`);
-    await randomSleepDuration(debug, 2, 3)
+    await randomSleepDuration(debug, 10, 15)
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     debug(`[${account.accountNumber}]: downloading the bill`);
+    
+    await closeModalIfVisible(page);
     // download the bill
     await Promise.all([
         page.click(dashboardSelectors.viewBillSelector),

@@ -11,9 +11,13 @@ sys.path.append(helpers_dir)
 from get_creds_from_db import get_creds_from_db
 
 def run(playwright, user, passw):
+    print("  → Launching Firefox...")
     browser = playwright.firefox.launch(headless=False)  # Set headless=False if you want to see the browser
+    print("  → Firefox launched")
     context = browser.new_context(accept_downloads=True)
+    print("  → New browser context created")
     page = context.new_page()
+    print("  → New browser page created")
     page.set_default_timeout(60000)
 
     try:
@@ -24,15 +28,17 @@ def run(playwright, user, passw):
         page.fill('#inputPassword', passw)
 
         page.click('#loginbtn')
-        time.sleep(30)
+        time.sleep(10)
 
         # Navigate to the account list
         page.goto('https://customerportal.southerncompany.com/Account/AccountList', timeout=60000)
 
         def process_page():
+            print("Processing page...")
             rows = page.query_selector_all("#tablescroll tbody tr")
 
             for row in rows:
+                print("Doing row")
                 try:
                     account_number_element = row.query_selector("td:nth-child(2) a")
                     account_number = account_number_element.inner_text() if account_number_element else "NA"
@@ -66,6 +72,7 @@ def run(playwright, user, passw):
         page_list = [text for text in page_texts if text.isdigit() and text != '1']
         print(page_list)
         process_page()
+        print("Page processed...")
         time.sleep(10)
         for pageno in page_list:
             print("going to next page")
@@ -87,7 +94,7 @@ def run(playwright, user, passw):
             browser.close()
 
 unique_accounts, acct_nums = get_creds_from_db(336)
-unique_accounts= unique_accounts
+unique_accounts = unique_accounts
 print(unique_accounts)
 creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
 with sync_playwright() as playwright:

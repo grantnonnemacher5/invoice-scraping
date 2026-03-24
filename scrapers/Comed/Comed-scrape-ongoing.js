@@ -10,16 +10,17 @@ const {
     getCompanyNameFromFile,
     ensureFolderExists,
     deleteFilesWithoutPrefix,
-    getAccounts, waitUntilFilesExist,
+    getAccounts, 
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
 
 const customPuppeteerLaunchOptions = {
     defaultTimeout: 60 * 1000,
-    __customLoginWaitOptions: {waitUntil: 'networkidle0'},
+    __customLoginWaitOptions: {waitUntil: 'networkidle2'},
     debugAPIHeadersAndResponse: false,
     scraperId: 7,
+    // headless: false
 }
 
 let loginDetails = {
@@ -27,7 +28,7 @@ let loginDetails = {
     usernameSelector: '#signInName',
     passwordSelector: '#password',
     loginButtonSelector: 'button#next',
-    loginSuccessSelector: '[aria-label="Sign Out"]',
+    loginSuccessSelector: '[aria-label="Sign Out"],.customer-info',
     badCredentialsSelector: "#pageErrorLeft strong",
     invalidFormDataEntered: '.itemLevel p',
     online_access_username: '$$____________$$',
@@ -55,6 +56,7 @@ async function main() {
     const {uniqueAccounts, acctNums} = await getAccounts(78);
 
     for (let account of uniqueAccounts.filter(acc => /comed.com/.test(acc.online_access_url))) {
+        // await randomSleepDuration(debug, 300,600)
         const baseError = {
             utility_company_scraper_id: 7, //TODO: Update this
             online_access_username: account.online_access_username
@@ -65,7 +67,7 @@ async function main() {
 
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
+            await scrapeGlobalAccount(browserHelper.page, loginDetails, account.acct_nums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
             await savePuppeteerError(baseError, err)
@@ -82,7 +84,12 @@ async function main() {
 async function scrapeGlobalAccount(page, loginDetails, acctNums) {
 
     debug(`[${loginDetails.online_access_username}]: get all available accounts numbers`);
-    const accounts = await getAllAccounts(page);
+    let accounts = await getAllAccounts(page);
+    console.log("accounts", accounts)
+    console.log("acctNums", acctNums)
+    accounts = accounts.filter(acc => acctNums.includes(acc.accountNumber))
+    console.log("accounts after filter", accounts)
+
     debug(`[${loginDetails.online_access_username}]: accounts`, accounts.length, customPuppeteerLaunchOptions.debugAPIHeadersAndResponse ? JSON.stringify(accounts) : '');
 
     if (accounts.length) {
@@ -151,6 +158,7 @@ async function refreshAPIRequestHeaders(page) {
         page.click(dashboardSelectors.accountBillPdfSelector),
         page.waitForResponse(response => response.url().match(/\/pdf$/) && response.request().method() === 'GET' && response.status() === 200
         )]);
+        
     debug(`[${loginDetails.online_access_username}]: Refreshing PDF file API request headers... Done`);
 
     debug(`[${loginDetails.online_access_username}]: Deleting all PDFs without [${vendor}] Prefix before proceeding...`);
@@ -158,7 +166,7 @@ async function refreshAPIRequestHeaders(page) {
     dashboardSelectors.accountDetailsRequestHeaders = accountDetailsResponse.request().headers();
     dashboardSelectors.accountBillPdfRequestHeaders = pdfResponse.request().headers();
 
-    await waitUntilFilesExist(browserHelper.__downloadPath, ['BillImage.pdf']);
+    await randomSleepDuration(debug, 30, 40)
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
 }
 
@@ -206,7 +214,8 @@ async function getAllAccounts(page) {
         let landedOnAccountSelectionPage = false;
         debug(`[${loginDetails.online_access_username}]: Trying to load bill detailed page...`);
         // load bill details page, for some accounts, this opens the right page with default account selected and sometimes it redirects to accounts selection page
-        await page.goto(dashboardSelectors.billDetailsWebsiteUrl, {waitUntil: 'networkidle0'});
+        await page.goto(dashboardSelectors.billDetailsWebsiteUrl);
+        await randomSleepDuration(debug, 20, 30)
         if (await page.$(dashboardSelectors.viewAccountSelector)) {
             // this means we were redirected to accounts selection page, so we click ont the first one, just to have a default account selected
             debug(`[${loginDetails.online_access_username}]: Redirected to accounts selection page. Proceeding to select first account...`);

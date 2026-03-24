@@ -53,7 +53,7 @@ const EXCLUDED_USERNAMES = ['********']
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts, acctNums} = await getAccounts(594, {EXCLUDED_USERNAMES, dateThreshold: 29});
+    const {uniqueAccounts, acctNums} = await getAccounts(594, {EXCLUDED_USERNAMES, dateThreshold: 30});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;

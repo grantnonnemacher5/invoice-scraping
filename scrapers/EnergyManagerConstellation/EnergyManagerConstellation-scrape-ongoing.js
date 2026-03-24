@@ -22,17 +22,19 @@ const customPuppeteerLaunchOptions = {
     __scrapeOnlyTheMostRecentBillForAccount: true,
     __dontScrapeElectricCompanies: false,
     __dontScrapeGasCompanies: false,
-    defaultNavigationTimeout: 180 * 1000, // this website take long to load, at least when I use NordVPN
+    defaultNavigationTimeout: 60 * 1000, // this website take long to load, at least when I use NordVPN
+    __requiresStealth: true,
     defaultTimeout: 180 * 1000,
     scraperId: 6,
+    headless: false
 }
 
 let loginDetails = {
     loginUrl: "https://energymanager.constellation.com/",
-    usernameSelector: "#UserId",
+    usernameSelector: "#signInName",
     passwordSelector: "#password",
     loginButtonSelector: ["button.btn-login", "button#next"],
-    loginSuccessSelector: "#dashboard-greeting-title",
+    loginSuccessSelector: "h5.MuiTypography-heading5Regular",
     badCredentialsSelector: ".register-account-container .card-title",
     invalidFormDataEntered: ".register-account-container .card-title",
     online_access_username: '$$____________$$',
@@ -68,6 +70,7 @@ async function main() {
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         try {
             await browserHelper.logIn(loginDetails);
+            debug("Logged in, scraping account...")
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
@@ -82,6 +85,7 @@ async function main() {
 }
 
 async function scrapeGlobalAccount(page, account) {
+    debug("Loading invoice history page...")
     if (!(await loadInvoicesHistoryPage(page))) {
         debug("Failed to open Invoices page!");
         return;
@@ -119,10 +123,11 @@ async function loadInvoicesHistoryPage(page) {
     return true;
     */
     let retryCount = 0;
+    debug("Loading invoices history page")
     while (retryCount < 3) {
         try {
             await Promise.all([
-                !(page.url().includes('/Electric/Invoice/History')) ? page.goto('https://energymanager.constellation.com/Electric/Invoice/History') : page.reload(),
+                !(page.url().includes('/bills-and-payments/billing-history')) ? page.goto('https://energymanager.constellation.com/bills-and-payments/billing-history') : page.reload(),
                 waitForInvoicesResponse(page)
             ]);
             return true;

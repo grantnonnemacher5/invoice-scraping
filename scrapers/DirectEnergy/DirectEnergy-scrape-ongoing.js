@@ -1,360 +1,456 @@
-require("dotenv").config()
+require("dotenv").config();
 const debug = require('debug')('ep-scraper:directenergy');
-const browserHelperClass = require("../../helpers/browserHelper");
 const path = require('path');
-const {deleteFilesWithoutPrefix} = require("../../helpers/scraperHelpers")
-
+const fs = require('fs').promises;
+const browserHelperClass = require("../../helpers/browserHelper");
+const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName,
-    deleteFileIfExists,
-    getAccounts
+    getAccounts,
+    deleteFilesWithoutPrefix,
 } = require("../../helpers/scraperHelpers");
+const db = require("../../data/dw-config");
 
 const vendor = getCompanyNameFromFile(__filename);
 
+// utility_company_id = 87
+const UTILITY_COMPANY_ID = 87;
+
+// ─── Verified via Chrome inspection on 2026-03-20 ────────────────────────────
+//
+// Site: AngularJS SPA at https://myaccount.directenergy.com/portal#!/
+// Auth: Cookie-based (same domain) — fetch(..., {credentials:'include'}) works
+//
+// Login flow:
+//   1. Navigate to https://myaccount.directenergy.com/
+//   2. Fill #EmailAddress, #Password, click button[type="submit"]
+//   3. Success: a[href*="/Portal/LogOff"] appears in nav
+//   NOTE: page.type() is used for password to ensure Angular ng-model fires
+//
+// Dashboard flow (after login):
+//   1. "Customers" dropdown: [ng-model="customerSelection"] button.btn.dropdown-toggle
+//      → search input appears: input[placeholder="Search..."]
+//      → native input events required to trigger Angular filterText binding
+//      → items: a[ng-click="UpdateSelection(customerdata)"]
+//   2. "Accounts" dropdown: [ng-model="accountSelection"] button.btn.dropdown-toggle
+//      → items already in DOM after customer selection: a[ng-click="updateModel(account)"]
+//   3. After account selection: a[href*="/files/"] (Download Invoice link) renders
+//      → href last path segment = MM-DD-YYYY (the invoice date)
+//      → target="_blank" — we fetch the PDF directly via page.evaluate fetch
+//
+// Gas accounts use hyphenated IDs in the dropdown (e.g. "746841 - 930848").
+// A single DB row may have multiple acct_nums separated by "/" — we save one
+// copy of the PDF per acct_num, consistent with the Constellation approach.
+
 const customPuppeteerLaunchOptions = {
     __debug: debug,
-    __postSubmitWaitOptions: {waitUntil: 'networkidle2'},
-    defaultNavigationTimeout: 180 * 1000,
-    defaultTimeout: 180 * 1000,
-    __screenshotDir: `./logs/DirectEnergy`
-}
-
-let loginDetails = {
-    loginUrl: 'https://myaccount.directenergy.com/',
-    usernameSelector: "#EmailAddress",
-    passwordSelector: "#Password",
-    loginButtonSelector: '[ng-click="sendForm()"]',
-    loginSuccessSelector: '.navbar-right a[href*="/Portal/LogOff"]',
-    invalidFormDataEntered: ".alert-danger",
-    badCredentialsSelector: ".help-block",
-    online_access_username: '$$____________$$',
-    online_access_password: '$$____________$$',
+    __customUserAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    __clickUsingEvaluate: true,
+    defaultNavigationTimeout: 60 * 1000,
+    defaultTimeout: 120 * 1000,
+    headless: false,
 };
 
-const dashboardSelectors = {
-    dropDownItemsSelector: '[ng-repeat="customerdata in data"]',
-    profileItemSelector: 'a[ng-click="UpdateSelection(customerdata)"]',
-    invoiceHistoryAnchor: 'a[path-href*="/billing"]',
-    datePickerSelector: '.datepicker',
-    applyDateRangeButtonGas: 'a[ng-click="UpdateGasBillingView()"]',
-    applyDateRangeButtonPower: 'a[ng-click="UpdatePowerBillingView()"]',
-    dismissInactiveAccountsButton: 'button[ng-click="cancel()"]',
-    fromDate: '01-01-2000',
-    toDate: new Date().toLocaleDateString('en-US', { // today's date as mm-yy-dddd
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-    }).replace(/\//g, '-'),
-    gasAngularControllerScope: '[ng-controller="billing.GasBillingController"]',
-    powerAngularControllerScope: '[ng-controller="billing.PowerBillingController"]',
-    paginationDivSelector: '.pagination.ng-table-pagination',
-    pageSizeToUse: 1000, // the maximum that could be displayed, so we can get all the invoices in a single page. For more than 100 they invite you to download the invoices as excel
-    invoiceRowSelector: 'tr[ng-class="setselectedclass(account,selectedId)"]',
-    invoiceDateSelector: 'td[sortable*="InvoiceDate"] span',
-    invoiceFileSelector: 'td[sortable*="DisplayId"] a',
-    invoiceAccountNumberSelector: 'td[sortable*="DisplayAccountNumber"] span',
-    accountsScrapingStatus: {}, // to keep track of the accounts gas and power invoices scraping result
-    downloadBillPdfPath: '/files/',
-    scrapeOnlyMostRecentCommodityInvoiceForEachAccount: true,
-}
+let loginDetails = {
+    loginUrl: "https://myaccount.directenergy.com/",
+    usernameSelector: "#EmailAddress",
+    passwordSelector: "#Password",
+    loginButtonSelector: 'button[type="submit"]',
+    // Use the Customers dropdown as the success signal — it only exists on the
+    // dashboard and is always visible, avoiding the mobile-nav Log Out link
+    // (zero-size, never passes visible:true) that a[href*="/Portal/LogOff"] hits.
+    loginSuccessSelector: '[ng-model="customerSelection"]',
+    // Keep bad-credentials selector tight: .help-block exists as a static hint
+    // element on the login form itself and would cause a false-positive match.
+    badCredentialsSelector: ".alert-danger",
+    invalidFormDataEntered: ".alert-danger",
+    online_access_username: "$$____________$$",
+    online_access_password: "$$____________$$",
+};
+
+const DASHBOARD_URL = "https://myaccount.directenergy.com/portal#!/";
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
-const EXCLUDED_USERNAMES = ['********']
-const EXCLUDED_WEBSITES = ["https://portal.capturis.com/web//cihtm/cih.htm"]
-async function main() {
 
+// ─── Main ─────────────────────────────────────────────────────────────────────
+async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(87, {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES});
-    for (let account of uniqueAccounts) {
-        loginDetails.online_access_username = account.online_access_username;
-        loginDetails.online_access_password = account.online_access_password;
-        debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
+    const { uniqueAccounts } = await getAccounts(UTILITY_COMPANY_ID);
+
+    for (const loginAccount of uniqueAccounts) {
+        loginDetails.online_access_username = loginAccount.online_access_username;
+        loginDetails.online_access_password = loginAccount.online_access_password;
+
+        debug(`\n\n\n\n\n\n START: ===== ${vendor} | ${loginAccount.online_access_username} =====`);
 
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, account);
+            debug(`[${loginAccount.online_access_username}] Logged in successfully`);
+            await scrapeAccount(browserHelper.page, loginAccount);
         } catch (err) {
-            debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
+            debug(`[${loginAccount.online_access_username}] Fatal error:`, err);
+            await savePuppeteerError({ online_access_username: loginAccount.online_access_username }, err);
         }
+
         await browserHelper.closeCurrentContext();
-        debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
-        await randomSleepDuration(debug);
+        debug(`END: ===== ${vendor} | ${loginAccount.online_access_username} =====`);
+        await randomSleepDuration(debug, 3, 6);
     }
 
     await browserHelper.closeBrowser();
     process.exit();
 }
 
-async function scrapeGlobalAccount(page) {
+// ─── Process all accounts that share one login ────────────────────────────────
+async function scrapeAccount(page, loginAccount) {
+    const accounts = await db("utility_accounts")
+        .where("utility_company_id", UTILITY_COMPANY_ID)
+        .where("online_access_username", loginAccount.online_access_username)
+        .where("status", "Active")
+        .where("latest_invoice_date", "<", new Date(Date.now() - 86400000 * 28))
+        .select("id", "acct_num", "locating_instructions", "latest_invoice_date");
 
-    const profiles = await getProfilesFromPage(page);
+    debug(`[${loginAccount.online_access_username}] ${accounts.length} accounts to process`);
 
-    // loop over the profiles and scrape their accounts invoices
-    for (let i = 0; i < profiles.length; i++) {
-        await randomSleepDuration(debug);
-        debug(`[${loginDetails.online_access_username}]: START scraping profile [${profiles[i].name}]: (${i + 1}/${profiles.length})`);
-
-        if (await profileOnlyHasInactiveAccounts(page, profiles[i], i)) {
-            debug(`[${loginDetails.online_access_username}]: Profile [${profiles[i].name}] has only inactive accounts, skipping it`);
-            continue;
-        } else {
-            debug(`[${loginDetails.online_access_username}]: Profile [${profiles[i].name}] has active accounts, scraping it`);
-            await scrapeProfileAccounts(page, profiles[i], i);
-        }
-
-        debug(`[${loginDetails.online_access_username}]: END scraping profile [${profiles[i].name}]: (${i + 1}/${profiles.length})`);
-    }
-}
-
-async function getProfilesFromPage(page) {
-
-    await page.waitForSelector(dashboardSelectors.dropDownItemsSelector);
-    await randomSleepDuration(debug);
-
-    const allItems = await page.$$(dashboardSelectors.dropDownItemsSelector);
-    let profiles = [];
-    for (let i = 0; i < allItems.length; i++) {
-        const item = allItems[i];
-        if (i > 0 && ((await item.$('.divider')) || (await item.$(`div[ng-if="customerdata.Type=='Management Companies'"]`)))) {
-            debug(`[${loginDetails.online_access_username}] Found a .divider, skipping item...`);
+    // ── Build group map: (customer, accountId) → [{id, acctNum}] ──────────────
+    // "accountId" is the dropdown value, e.g. "746841 - 930848".
+    // One DB row may contribute to multiple groups (e.g. "Accounts: A and B").
+    // acct_num may have "/" separators representing multiple physical numbers.
+    //
+    // When no accountId is specified in the locating instructions (e.g. just
+    // "Select Customer: Medstar Health Inc"), each DB row is keyed separately
+    // by its own acct_num so each gets its own account selection.  The
+    // acct_num is then passed to selectAccount() as a fallback lookup value —
+    // electric accounts appear in the dropdown as plain numbers (e.g. "1097590")
+    // that match the DB acct_num directly.
+    const groupMap = {};
+    for (const acct of accounts) {
+        const pairs = parseLocatingInstructions(acct.locating_instructions);
+        if (!pairs.length) {
+            debug(`[${loginAccount.online_access_username}][${acct.acct_num}] Cannot parse locating instructions: "${acct.locating_instructions}" — skipping`);
             continue;
         }
-        const profileItem = await item.$(dashboardSelectors.profileItemSelector);
-        const profileName = await page.evaluate(el => el.textContent?.trim(), profileItem);
-        debug(`[${loginDetails.online_access_username}] Found profile: ${profileName}`);
-        profiles.push({name: profileName, element: profileItem});
+        for (const { customer, accountId } of pairs) {
+            // Split acct_num on "/" to get individual account numbers
+            const acctNums = acct.acct_num.split(/\s*\/\s*/).map(n => n.trim()).filter(Boolean);
+
+            let key;
+            let dbAcctNumForSelection = null;
+
+            if (accountId) {
+                // Explicit account from locating instructions — group rows that share it
+                key = `${customer}|||${accountId}`;
+            } else {
+                // No account in instructions: key per acct_num so each DB row
+                // downloads its own invoice.  Use first acct_num as the value to
+                // look up in the Accounts dropdown.
+                key = `${customer}|||_db_${acct.acct_num}`;
+                dbAcctNumForSelection = acctNums[0] || null;
+            }
+
+            if (!groupMap[key]) {
+                groupMap[key] = {
+                    customer,
+                    accountId:              accountId || null,
+                    dbAcctNumForSelection,  // non-null only for no-account-in-instructions rows
+                    accts: [],
+                };
+            }
+
+            for (const acctNum of acctNums) {
+                // Avoid duplicates (same id + acctNum pair)
+                if (!groupMap[key].accts.some(a => a.id === acct.id && a.acctNum === acctNum)) {
+                    groupMap[key].accts.push({ id: acct.id, acctNum });
+                }
+            }
+        }
     }
-    debug(`[${loginDetails.online_access_username}] Found total of (${profiles.length}) profiles`);
-    return profiles;
-}
 
-async function profileOnlyHasInactiveAccounts(page, profile) {
+    const groups = Object.values(groupMap);
+    debug(`[${loginAccount.online_access_username}] ${groups.length} unique (customer, account) groups to download`);
 
-    if (await page.$(dashboardSelectors.dismissInactiveAccountsButton)) {
-        await browserHelper.clickAndBypassProtocolTimeoutErrorIfNeeded(dashboardSelectors.dismissInactiveAccountsButton);
-    }
-
-    await randomSleepDuration(debug);
-    await page.evaluate(el => el.click(), profile.element);
-
-    try {
-        await page.waitForSelector(dashboardSelectors.dismissInactiveAccountsButton, {timeout: 10000, visible: true});
-        return true;
-    } catch (e) {
-        return false;
-    }
-}
-
-async function scrapeProfileAccounts(page, profile) {
-
-    await page.evaluate(el => el.click(), profile.element);
-
-    await clickInvoicesHistoryMenuIfNeeded(page);
-
-    debug(`[${loginDetails.online_access_username}]:[${profile.name}] START scraping..`);
-
-    await selectFromToDatesInterval(page);
-
-    await randomSleepDuration(debug, 10, 15);
-
-    await changeAngularPageSize(page, dashboardSelectors.gasAngularControllerScope, dashboardSelectors.pageSizeToUse); // 100% frontend
-
-    await randomSleepDuration(debug);
-
-    await changeAngularPageSize(page, dashboardSelectors.powerAngularControllerScope, dashboardSelectors.pageSizeToUse); // 100% frontend
-
-    await randomSleepDuration(debug);
-
-    // here all available accounts invoices are loaded, we can start scraping them
-
-    await scrapeInvoicesFromPage(page, profile);
-
-    debug(`[${loginDetails.online_access_username}]:[${profile.name}] END scraping.`);
-
-}
-
-async function clickInvoicesHistoryMenuIfNeeded(page) {
-    if (!(await browserHelper.getElementByTextContent('Invoice History', 'div > h3'))) {
-        const invoicesMenuItem = await browserHelper.getElementByTextContent('Invoices', 'li.submenu');
-        await invoicesMenuItem.click();
-
-        await page.waitForSelector(dashboardSelectors.invoiceHistoryAnchor, {visible: true})
-        await browserHelper.clickAndBypassProtocolTimeoutErrorIfNeeded(dashboardSelectors.invoiceHistoryAnchor);
-
-        await randomSleepDuration(debug);
-    }
-}
-
-async function selectFromToDatesInterval(page) {
-
-    debug(`[${loginDetails.online_access_username}] Selecting date range.. from: ${dashboardSelectors.fromDate} to: ${dashboardSelectors.toDate}`);
-
-    await page.evaluate((datePickerSelector, fromDate, toDate) => {
-        $(datePickerSelector).eq(0).datepicker('setDate', fromDate); // gas
-        $(datePickerSelector).eq(1).datepicker('setDate', toDate); // gas
-        $(datePickerSelector).eq(2).datepicker('setDate', fromDate); // power
-        $(datePickerSelector).eq(3).datepicker('setDate', toDate); // power
-    }, dashboardSelectors.datePickerSelector, dashboardSelectors.fromDate, dashboardSelectors.toDate);
-
-    // gas
-    debug("Doing gas...")
-    if (await browserHelper.isElementIsVisible(await page.$(dashboardSelectors.applyDateRangeButtonGas))) {
-        await Promise.all([
-            browserHelper.clickAndBypassProtocolTimeoutErrorIfNeeded(dashboardSelectors.applyDateRangeButtonGas),
-            page.waitForResponse(response => response.url().includes('api/billing/GetInvoicesByAccount?'))
-        ]);
-    }
-    await randomSleepDuration(debug);
-    // power
-    debug("Doing power...")
-    if (await browserHelper.isElementIsVisible(await page.$(dashboardSelectors.applyDateRangeButtonPower))) {
+    for (const group of groups) {
+        const acctLabel = group.accountId || (group.dbAcctNumForSelection ? `db:${group.dbAcctNumForSelection}` : 'none');
+        debug(`[${loginAccount.online_access_username}] Group: Customer="${group.customer}", Account="${acctLabel}" (${group.accts.map(a => a.acctNum).join(', ')})`);
         try {
-
-            await Promise.all([
-                browserHelper.clickAndBypassProtocolTimeoutErrorIfNeeded(dashboardSelectors.applyDateRangeButtonPower),
-                page.waitForResponse(response => response.url().includes('api/billing/GetInvoicesByAccount?'))
-            ]);
-        } catch(e) {
-            debug("Error contacting API for power stats:", e)
+            await downloadForGroup(page, group, loginAccount.online_access_username);
+        } catch (err) {
+            debug(`[${loginAccount.online_access_username}] Error in group Customer="${group.customer}" Account="${group.accountId}":`, err);
+            await savePuppeteerError({ online_access_username: loginAccount.online_access_username }, err);
         }
-    }
-
-    await randomSleepDuration(debug);
-    debug(`[${loginDetails.online_access_username}] Date range applied`);
-}
-
-async function changeAngularPageSize(page, controllerSelector, pageSize) {
-
-    debug(`[${loginDetails.online_access_username}]: Changing Angular page size to ${pageSize}..`);
-    // set pages to the maximum
-    await page.evaluate((controllerSelector, pageSize) => {
-        const __scope = angular.element(document.querySelector(controllerSelector)).scope();
-        __scope.tableParams.$params.count = pageSize;
-        __scope.$apply();
-    }, controllerSelector, pageSize);
-
-    // wait for the pagination to disappear
-    await page.waitForSelector(`${controllerSelector} ${dashboardSelectors.paginationDivSelector}`, {hidden: true});
-    debug(`[${loginDetails.online_access_username}]: Angular page size changed to ${pageSize}`);
-}
-
-async function scrapeInvoicesFromPage(page, profile) {
-
-    await scrapeCommodityInvoicesFromPage(page, profile, "gas");
-
-    await scrapeCommodityInvoicesFromPage(page, profile, "power");
-
-    debug(`[${loginDetails.online_access_username}]:[${profile.name}] Scraping invoices finished`);
-}
-
-async function scrapeCommodityInvoicesFromPage(page, profile, commodity) {
-
-    debug(`[${loginDetails.online_access_username}]:[${profile.name}] Scraping ${commodity} invoices if any..`);
-    const invoices = await page.$$(`${dashboardSelectors[`${commodity}AngularControllerScope`]} ${dashboardSelectors.invoiceRowSelector}`);
-    debug(`[${loginDetails.online_access_username}]:[${profile.name}][${commodity}] Found (${invoices.length}) invoices. Scraping the most recent one for each account..`);
-
-    for (let i = 0; i < invoices.length; i++) {
-
-        const invoice = invoices[i];
-
-        const invoiceAccountNumber = await invoice.$eval(dashboardSelectors.invoiceAccountNumberSelector, el => el.textContent?.replace(/\s/g, "").trim());
-        if (!invoiceAccountNumber) {
-            debug(`[${loginDetails.online_access_username}]:[${profile.name}][${commodity}] Could not parse the account number for the invoice. Skipping..`);
-            continue;
-        }
-
-        if (dashboardSelectors.scrapeOnlyMostRecentCommodityInvoiceForEachAccount && !dashboardSelectors.accountsScrapingStatus[invoiceAccountNumber]) {
-            dashboardSelectors.accountsScrapingStatus[invoiceAccountNumber] = {gas: false, power: false}; // looks like same account could have both gas and power invoices. Not sure but just in case.
-        }
-
-        if (dashboardSelectors.scrapeOnlyMostRecentCommodityInvoiceForEachAccount && dashboardSelectors.accountsScrapingStatus[invoiceAccountNumber][commodity]) {
-            debug(`[${loginDetails.online_access_username}]:[${profile.name}][${commodity}] the most recent Invoice for ${invoiceAccountNumber} is already scraped.`);
-            continue;
-        }
-
-        const invoiceDate = await invoice.$eval(dashboardSelectors.invoiceDateSelector, el => el.textContent?.trim()?.replace(/(\d{2})-(\d{2})-(\d{4})/, "$3$1$2"));
-        // const invoiceNumber = await invoice.$eval(dashboardSelectors.invoiceFileSelector, el => el ? el.textContent?.replace(/\s/g, "").trim() : null);
-        const invoiceFile = await invoice.$(dashboardSelectors.invoiceFileSelector);
-        const invoiceNumber = invoiceFile 
-        ? await invoiceFile.evaluate(el => el.textContent?.replace(/\s/g, "").trim())
-        : null;
-        if (!invoiceDate || !invoiceNumber) {
-            debug(`[${loginDetails.online_access_username}]:[${profile.name}][${commodity}] Could not parse the invoice date/number. Skipping..`);
-            continue;
-        }
-
-        debug(`[${loginDetails.online_access_username}]:[${profile.name}][${commodity}] Scraping invoice ${invoiceNumber} of account ${invoiceAccountNumber}`);
-
-        const scrapingResult = await scrapeInvoiceFileFromPage(page, profile, invoice, {
-            invoiceDate,
-            invoiceNumber,
-            invoiceAccountNumber
-        });
-
-        if (dashboardSelectors.scrapeOnlyMostRecentCommodityInvoiceForEachAccount && scrapingResult) {
-            dashboardSelectors.accountsScrapingStatus[invoiceAccountNumber][commodity] = true;
-        }
+        await randomSleepDuration(debug, 3, 5);
     }
 }
 
-async function scrapeInvoiceFileFromPage(page, profile, invoiceElementHandle, invoiceInfo) {
-
-    let invoiceFileNameFromServer;
-
+// ─── Download the most recent invoice for one (customer, account) group ───────
+// Navigates to the dashboard, selects customer, then selects account using:
+//   • the explicit accountId from the locating instructions, OR
+//   • the DB acct_num when no account appears in the instructions.
+// If the Accounts dropdown is absent (customer has only one account, which is
+// auto-selected), account selection is skipped and the download link is
+// expected to appear immediately after customer selection.
+async function downloadForGroup(page, group, username) {
+    const { customer, accountId, dbAcctNumForSelection, accts } = group;
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
 
-    const {invoiceDate, invoiceNumber, invoiceAccountNumber} = invoiceInfo;
+    // The effective account to pass to selectAccount(): explicit instruction
+    // value takes priority; fall back to DB acct_num for no-account rows.
+    const accountToSelect = accountId || dbAcctNumForSelection || null;
 
+    // ── 1. Navigate to dashboard (resets dropdown state) ─────────────────────
+    debug(`[${username}][${customer}] Navigating to dashboard...`);
+    await page.goto(DASHBOARD_URL, { waitUntil: "networkidle2", timeout: 60000 });
+    await randomSleepDuration(debug, 3, 5);
+
+    // ── 2. Select customer ────────────────────────────────────────────────────
+    await selectCustomer(page, customer, username);
+    await randomSleepDuration(debug, 3, 4);
+
+    // ── 3. Select account — but only if the Accounts dropdown is present ──────
+    // For some customers DirectEnergy omits the second dropdown entirely (only
+    // one account exists) and the Download Invoice link appears immediately.
+    if (accountToSelect) {
+        // Give the page up to 5 s to render the Accounts dropdown toggle.
+        const hasAccountDropdown = await page
+            .waitForSelector('[ng-model="accountSelection"] button.btn.dropdown-toggle', { visible: true, timeout: 5000 })
+            .then(() => true)
+            .catch(() => false);
+
+        if (hasAccountDropdown) {
+            await selectAccount(page, accountToSelect, username);
+            await randomSleepDuration(debug, 3, 4);
+        } else {
+            debug(`[${username}][${customer}] Accounts dropdown not present — single-account customer, proceeding to download`);
+        }
+    } else {
+        debug(`[${username}][${customer}] No account ID to select`);
+    }
+
+    // ── 4. Wait for the Download Invoice link to appear ───────────────────────
+    debug(`[${username}][${customer}][${accountId || 'n/a'}] Waiting for Download Invoice link...`);
+    let downloadLinkHref;
     try {
-        const downloadPdfLink = await invoiceElementHandle.$(dashboardSelectors.invoiceFileSelector);
-
-        await downloadPdfLink.evaluate(element => {
-            element.removeAttribute('target');
-        });
-
-        const [, invoiceResponse] = await Promise.all([
-            downloadPdfLink.click(),
-            page.waitForResponse(response => response.url().includes(dashboardSelectors.downloadBillPdfPath))
-        ]);
-
-        if (invoiceResponse.status() !== 200) {
-            debug(`[${loginDetails.online_access_username}]:[${profile.name}] Could not download the invoice ${invoiceNumber} Skipping..`);
-            return;
-        }
-
-        const contentDispositionHeader = invoiceResponse.headers()['content-disposition'];
-
-        if (contentDispositionHeader) {
-            debug(contentDispositionHeader)
-            invoiceFileNameFromServer = contentDispositionHeader.split('filename=')[1]?.replace(/"/g, '');
-        }
-
-        if (!invoiceFileNameFromServer) {
-            debug(`[${loginDetails.online_access_username}]:[${profile.name}] Could not parse the invoice file name from the server. Skipping..`);
-            return;
-        }
-
+        await page.waitForSelector('a[href*="/files/"]', { visible: true, timeout: 120000 });
+        downloadLinkHref = await page.$eval('a[href*="/files/"]', el => el.href);
     } catch (e) {
-        debug(`[${loginDetails.online_access_username}]:[${profile.name}] Could not download the invoice ${invoiceNumber} Skipping.. | Error: ${e}`);
+        debug(`[${username}][${customer}][${accountId || 'n/a'}] Download Invoice link not found within timeout — skipping`);
         return;
     }
 
-    debug(`[${loginDetails.online_access_username}]:[${profile.name}] Invoice ${invoiceNumber} of account ${invoiceAccountNumber} is downloaded. Adjusting filename..`);
+    debug(`[${username}][${customer}][${accountId || 'n/a'}] Download link: ${downloadLinkHref}`);
 
-    const targetBillFileName = `${vendor}_${invoiceAccountNumber}_${invoiceDate}_${invoiceNumber}.pdf`;
+    // ── 5. Parse invoice date from URL ─────────────────────────────────────────
+    const invoiceDate = parseDateFromUrl(downloadLinkHref);
+    debug(`[${username}][${customer}][${accountId || 'n/a'}] Invoice date: ${invoiceDate}`);
 
-    await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, invoiceFileNameFromServer]);
-    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
-    await deleteFileIfExists(path.join(browserHelper.__downloadPath, invoiceFileNameFromServer));
-    await randomSleepDuration(debug, 15, 20);
-    debug(`[${loginDetails.online_access_username}]:[${profile.name}] Invoice ${invoiceNumber} of account ${invoiceAccountNumber} is downloaded and saved as ${targetBillFileName}`);
-    return true;
+    // ── 6. Fetch PDF via in-page fetch (cookie auth) ───────────────────────────
+    // The link has target="_blank" so clicking would open a new tab.
+    // Instead we fetch the PDF directly inside the page context using the
+    // session cookies that are already present (same-domain auth).
+    let buffer;
+    try {
+        const base64 = await page.evaluate(async (url) => {
+            const res = await fetch(url, { credentials: 'include' });
+            if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+            const ab = await res.arrayBuffer();
+            const bytes = new Uint8Array(ab);
+            let binary = '';
+            const chunkSize = 8192;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+            }
+            return btoa(binary);
+        }, downloadLinkHref);
+
+        buffer = Buffer.from(base64, 'base64');
+
+        if (!buffer || buffer.length < 1000) {
+            debug(`[${username}][${customer}][${accountId || 'n/a'}] PDF buffer too small (${buffer?.length} bytes) — skipping`);
+            return;
+        }
+    } catch (e) {
+        debug(`[${username}][${customer}][${accountId || 'n/a'}] PDF fetch failed:`, e.message);
+        throw e;
+    }
+
+    // ── 7. Write one copy per acct_num in this group ───────────────────────────
+    for (const { acctNum } of accts) {
+        const cleanAcctNum = acctNum.replace(/[\/\\:\s]/g, '-');
+        const targetFileName = `${vendor}_${cleanAcctNum}_${invoiceDate}.pdf`;
+        const targetFilePath = path.join(browserHelper.__downloadPath, targetFileName);
+        await fs.writeFile(targetFilePath, buffer);
+        debug(`[${username}][${customer}][${accountId || 'n/a'}][${acctNum}] Saved: ${targetFileName} (${buffer.length} bytes)`);
+    }
 }
 
-main()
+// ─── Select a customer from the Customers dropdown ────────────────────────────
+// The customer dropdown uses Angular Bootstrap with a live search input.
+// Native input events are required to trigger Angular's ng-model filter binding.
+async function selectCustomer(page, customerName, username) {
+    debug(`[${username}] Selecting customer: "${customerName}"`);
+
+    // Wait for customer dropdown toggle and click it
+    await page.waitForSelector('[ng-model="customerSelection"] button.btn.dropdown-toggle', { timeout: 30000 });
+    await page.evaluate(() => {
+        document.querySelector('[ng-model="customerSelection"] button.btn.dropdown-toggle').click();
+    });
+    await randomSleepDuration(debug, 1, 2);
+
+    // Wait for the search input inside the open dropdown
+    await page.waitForSelector('[ng-model="customerSelection"] input[placeholder="Search..."]', { visible: true, timeout: 15000 });
+
+    // Type customer name via native events to trigger Angular's filterText binding.
+    // Setting scope.filterText directly doesn't update the view; native keyboard
+    // events on the input are required.
+    await page.evaluate((searchText) => {
+        const input = document.querySelector('[ng-model="customerSelection"] input[placeholder="Search..."]');
+        input.focus();
+        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        nativeSetter.call(input, searchText);
+        input.dispatchEvent(new Event('input',   { bubbles: true }));
+        input.dispatchEvent(new Event('change',  { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
+    }, customerName);
+
+    await randomSleepDuration(debug, 2, 3);
+
+    // Click the matching item.
+    // Priority: exact (case-insensitive) → startsWith (case-insensitive) → includes.
+    // If nothing else matches and only one item is visible, click it (the search
+    // filter has already narrowed the list to just the relevant customer).
+    const matched = await page.evaluate((targetName) => {
+        const items = Array.from(document.querySelectorAll('a[ng-click="UpdateSelection(customerdata)"]'));
+        const norm = s => s.trim().toLowerCase();
+        const target = norm(targetName);
+        let item = items.find(el => norm(el.textContent) === target);
+        if (!item) item = items.find(el => norm(el.textContent).startsWith(target) || target.startsWith(norm(el.textContent)));
+        if (!item) item = items.find(el => norm(el.textContent).includes(target) || target.includes(norm(el.textContent)));
+        // Last resort: if the filter left exactly one result, just pick it
+        if (!item && items.length === 1) item = items[0];
+        if (item) { item.click(); return item.textContent.trim(); }
+        return null;
+    }, customerName);
+
+    if (!matched) {
+        throw new Error(`[${username}] Could not find customer "${customerName}" in Customers dropdown`);
+    }
+    debug(`[${username}] Selected customer: "${matched}"`);
+
+    // Wait for the dropdown to close
+    await page.waitForFunction(
+        () => {
+            const dd = document.querySelector('[ng-model="customerSelection"]');
+            return dd && !dd.classList.contains('open');
+        },
+        { timeout: 10000 }
+    ).catch(() => {});
+}
+
+// ─── Select an account from the Accounts dropdown ─────────────────────────────
+// After customer selection the Accounts dropdown is populated immediately.
+// Items are a[ng-click="updateModel(account)"] — no lazy load.
+// We normalise spacing around hyphens to match "733920-77329" ↔ "733920 - 77329".
+async function selectAccount(page, accountId, username) {
+    debug(`[${username}] Selecting account: "${accountId}"`);
+
+    // Wait for account dropdown toggle and click it
+    await page.waitForSelector('[ng-model="accountSelection"] button.btn.dropdown-toggle', { timeout: 30000 });
+    await page.evaluate(() => {
+        document.querySelector('[ng-model="accountSelection"] button.btn.dropdown-toggle').click();
+    });
+    await randomSleepDuration(debug, 1, 2);
+
+    // Wait for account items to be in the DOM
+    await page.waitForSelector('a[ng-click="updateModel(account)"]', { timeout: 15000 });
+    await randomSleepDuration(debug, 1, 2);
+
+    // Find and click the matching account item
+    const matched = await page.evaluate((targetId) => {
+        const normalize = id => id.replace(/\s*-\s*/g, ' - ').trim();
+        const normalizedTarget = normalize(targetId);
+        const items = Array.from(document.querySelectorAll('a[ng-click="updateModel(account)"]'));
+        const item = items.find(el => normalize(el.textContent.trim()) === normalizedTarget);
+        if (item) { item.click(); return item.textContent.trim(); }
+        // Log available items to help debug misses
+        return { notFound: true, available: items.map(el => el.textContent.trim()) };
+    }, accountId);
+
+    if (!matched || matched.notFound) {
+        const available = matched?.available || [];
+        debug(`[${username}] Available accounts: ${available.join(', ')}`);
+        throw new Error(`[${username}] Could not find account "${accountId}" in Accounts dropdown`);
+    }
+    debug(`[${username}] Selected account: "${matched}"`);
+
+    // Wait for the dropdown to close
+    await page.waitForFunction(
+        () => {
+            const dd = document.querySelector('[ng-model="accountSelection"]');
+            return dd && !dd.classList.contains('open');
+        },
+        { timeout: 10000 }
+    ).catch(() => {});
+}
+
+// ─── Parse locating instructions into (customer, accountId) pairs ─────────────
+// All patterns seen in CSV:
+//   "Select Customer: X and Account: 784091 - 944897"        → [{X, "784091 - 944897"}]
+//   "Select Customer: X and Account: 733920-77329"           → [{X, "733920 - 77329"}]  ← normalised
+//   "Select Customer: X and Accounts: A - B and A - C"       → [{X, "A - B"}, {X, "A - C"}]
+//   "Select Customer: X and Account: A - B. Account may..."  → [{X, "A - B"}]  ← note stripped
+//   "Select Customer: X"                                     → [{X, null}]
+//   "Select Customer: X "  (trailing spaces/punctuation)     → [{X, null}]
+function parseLocatingInstructions(instructions) {
+    if (!instructions) return [];
+
+    const text = instructions.trim();
+
+    // Extract customer name: stops at " and Account(s):" or end-of-string
+    const customerMatch = text.match(/Select Customer:\s*(.+?)(?:\s+and\s+Accounts?:|$)/i);
+    if (!customerMatch) return [];
+
+    const customer = customerMatch[1].trim().replace(/\s+$/, '').replace(/[,.\s]+$/, '').trim();
+    if (!customer) return [];
+
+    // Extract the accounts section after "and Account(s):"
+    const accountsSection = text.match(/and\s+Accounts?:\s*(.+)/i);
+    if (!accountsSection) {
+        return [{ customer, accountId: null }];
+    }
+
+    let accountsStr = accountsSection[1];
+    // Strip trailing notes that start with a capital letter after a period/comma
+    // e.g. ". Account may be inactive in winter months."
+    accountsStr = accountsStr.replace(/\.\s+[A-Z].*$/, '').trim();
+
+    // Split on " and " to separate multiple account IDs
+    // e.g. "746841 - 930848 and 746841 - 930849" → ["746841 - 930848", "746841 - 930849"]
+    const parts = accountsStr.split(/\s+and\s+/i).map(p => p.trim()).filter(Boolean);
+
+    return parts.map(part => ({
+        customer,
+        accountId: normalizeAccountId(part),
+    }));
+}
+
+// ─── Normalise spacing around hyphens in account IDs ─────────────────────────
+// "733920-77329"  → "733920 - 77329"
+// "746841 - 930848" → "746841 - 930848"  (unchanged)
+function normalizeAccountId(id) {
+    if (!id) return id;
+    return id.replace(/\s*-\s*/g, ' - ').trim();
+}
+
+// ─── Extract invoice date from a /files/ URL ──────────────────────────────────
+// URL structure: .../files/MM-DD-YYYY  or  .../files/MM-DD-YYYY.pdf
+// Returns YYYYMMDD string, or "unknown" if the pattern doesn't match.
+function parseDateFromUrl(url) {
+    const match = url.match(/\/(\d{2})-(\d{2})-(\d{4})(?:\.pdf)?(?:[?#].*)?$/);
+    if (!match) return 'unknown';
+    return `${match[3]}${match[1]}${match[2]}`; // YYYYMMDD
+}
+
+main();

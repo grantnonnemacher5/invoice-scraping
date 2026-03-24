@@ -23,7 +23,8 @@ const customPuppeteerLaunchOptions = {
     __clickUsingEvaluate: true,
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
-    headless: true
+    __requiresStealth: true,
+    // headless: false
 
 }
 
@@ -59,7 +60,7 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(9, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts} = await getAccounts(9, {EXCLUDED_USERNAMES, dateThreshold: 30});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -71,7 +72,7 @@ async function main() {
 
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, loginDetails);
+            await scrapeGlobalAccount(browserHelper.page, account.acct_nums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
@@ -85,7 +86,7 @@ async function main() {
     process.exit();
 }
 
-async function scrapeGlobalAccount(page) {
+async function scrapeGlobalAccount(page, acctNums) {
     await randomSleepDuration(debug, 5,10)
 
     console.log("getting total pages...")
@@ -96,15 +97,11 @@ async function scrapeGlobalAccount(page) {
         page.select(dashboardSelectors.itemsPerPageSelectSelector, '50'),
         page.waitForNavigation({waitUntil: 'networkidle0'})
     ]);
-
-
-    
-
     
     await randomSleepDuration(debug);
 
     debug(`[${loginDetails.online_access_username}][page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: START]`);
-    await scrapeAccountsFromPage(page);                                               // <-- scrape 1st page
+    await scrapeAccountsFromPage(page, acctNums);                                               // <-- scrape 1st page
     debug(`[${loginDetails.online_access_username}]:[page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: END`);
 
     while (await page.$(dashboardSelectors.nextPageSelector)) {                       // <-- if there is a next page, scrape it as well
@@ -115,7 +112,7 @@ async function scrapeGlobalAccount(page) {
             page.waitForNavigation({waitUntil: 'networkidle0'})
         ]);
         await randomSleepDuration(debug);
-        await scrapeAccountsFromPage(page);
+        await scrapeAccountsFromPage(page, acctNums);
         debug(`[${loginDetails.online_access_username}]:[page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: END`);
     }
 }
@@ -132,7 +129,7 @@ async function getTotalPagesCount(page) {
     }
 }
 
-async function scrapeAccountsFromPage(page)  {
+async function scrapeAccountsFromPage(page, acctNums)  {
 
     // get the number of accounts on this page
     const accountsRows = await page.$$(dashboardSelectors.accountRowSelector);
@@ -145,7 +142,7 @@ async function scrapeAccountsFromPage(page)  {
         // get the account number from the account row
         const accountRowElement = await page.$(dashboardSelectors.accountRowChildSelector.replace('___ACCOUNT_ROW_INDEX___', i + 1));
         const accountNumber = accountRowElement ? await page.evaluate(el => el.value, accountRowElement) : null;
-        if (!accountNumber) {
+        if (!accountNumber || !acctNums.includes(accountNumber)) {
             debug(`[${loginDetails.online_access_username}][page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: No account number found for row ${i + 1}!`);
             continue;
         }
@@ -166,7 +163,14 @@ async function scrapeAccountsFromPage(page)  {
             page.click(dashboardSelectors.selectAccountsSelector),
             page.waitForNavigation({waitUntil: 'networkidle0'})
         ])
+        
         debug(`[${loginDetails.online_access_username}][page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: Back to accounts page...`);
+        await randomSleepDuration(debug);
+        debug(`[${loginDetails.online_access_username}]: Selecting 50 accounts per page... (to minimize back & fourth navigation)`);
+        await Promise.all([
+            page.select(dashboardSelectors.itemsPerPageSelectSelector, '50'),
+            page.waitForNavigation({waitUntil: 'networkidle0'})
+        ]);
         await randomSleepDuration(debug);
     }
 
@@ -225,7 +229,7 @@ async function scrapeAccount(page, accountNumber) {
     const targetBillFileName = `${vendor}_${accountNumber}_${formattedInvoiceDate}_${invoiceNumber}.pdf`;
 
     debug(`[${accountNumber}]: INFO | billFileName, ${targetBillFileName} | invoiceFileNameFromServer ${invoiceFileNameFromServer}`);
-
+    await randomSleepDuration(debug,20,30)
     await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, invoiceFileNameFromServer]);
     await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
     await deleteFileIfExists(path.join(browserHelper.__downloadPath, invoiceFileNameFromServer));

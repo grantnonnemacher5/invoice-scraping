@@ -42,6 +42,9 @@ def download_pdf(page ,url, download_path):
     return
 
 
+selectors = {
+  "signInButton": "forge-button[onclick='onSignInClicked()']",
+}
 
 def run(playwright, user, passw):
     browser = playwright.chromium.launch(headless=False)  # Set headless=False if you want to see the browser
@@ -52,9 +55,8 @@ def run(playwright, user, passw):
     try:
         # Navigate to the login page
         page.goto('https://www.municipalonlinepayments.com/mustangspecialutilitydttx/utilities', timeout=60000)
-        time.sleep(10)
-        page.wait_for_selector("#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(5) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span", timeout=10000)
-        page.click('#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(5) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span')
+        page.wait_for_selector(selectors["signInButton"], timeout=10000)
+        page.click(selectors["signInButton"], timeout=10000)
         time.sleep(8)
 
         # Fill in the username and password, and log in
@@ -71,15 +73,10 @@ def run(playwright, user, passw):
         account_details = []
         for account in accounts:
             # Extracting account number
-            account_number = account.query_selector(".forge-typography--subtitle1-secondary").inner_text()
+            account_number = account.query_selector(".forge-typography--heading2").inner_text()
 
-            # Extracting the link for 'View bill'
-            view_bill_link = account.query_selector("button[onclick*='viewbill']").get_attribute("onclick")
-
-            # Extracting the URL from the 'onclick' attribute
-            link_start = view_bill_link.find("'") + 1
-            link_end = view_bill_link.find("'", link_start)
-            view_bill_url = view_bill_link[link_start:link_end]
+            # Extracting the link for 'View bill'+
+            view_bill_url = account.query_selector('a[href*="/mustangspecialutilitydttx/utilities/accounts/viewbill/"]').get_attribute("href")
 
             account_details.append({"account_number": account_number, "view_bill_url": view_bill_url})
 

@@ -11,7 +11,7 @@ sys.path.append(helpers_dir)
 import shutil
 from datetime import datetime
 from get_creds_from_db import get_creds_from_db
-def run(playwright,user,passw):
+def run(playwright,user,passw, acct_nums):
     browser = playwright.chromium.launch(headless=False)  # Set headless=True if you dont want to see the browser
     page = browser.new_page()
     page.goto('https://www.midamericanenergy.com/home')
@@ -32,13 +32,16 @@ def run(playwright,user,passw):
 
     # Click the login button
     page.click('#next')
-    time.sleep(25)
     # Wait for navigation after the login
-    page.wait_for_load_state('networkidle')
 
     # Count the number of options in the dropdown since we loose context after nav :(
-    dropdown = page.query_selector('#AccountNumber')
-    options_count = len(dropdown.query_selector_all('option'))
+    dropdown = page.wait_for_selector('#AccountNumber', timeout=30000)  # 30 seconds timeout
+    if dropdown:
+        options = dropdown.query_selector_all('option')
+        options_count = len(options)
+        print(f"Found {options_count} options in the dropdown")
+    else:
+        print("Dropdown not found")
 
     for index in range(options_count):
 
@@ -52,21 +55,20 @@ def run(playwright,user,passw):
 
         value = options[index].get_attribute('value')
 
+        if not value in acct_nums:
+            continue
+
         # Select the option
         dropdown.select_option(value=value)
 
-        print(f"Clicking option{value}")
+        print(f"Clicking option: {value}")
 
-        # Click the submit button
-        with page.expect_navigation():
-            page.click("input[type=submit]")
+        submit_button = page.wait_for_selector("input[type=submit]")
+        print("Clicking submit button")
+        submit_button.click()
+        time.sleep(20)
 
-        # submit_button = page.query_selector("input[type=submit]")
-        # submit_button.click()
-        time.sleep(5)
 
-        # Wait for the navigation to happen (customize as needed)
-        page.wait_for_load_state('networkidle')
 
         #snag the acc number since we waiting anyways
         acc_num = page.text_content('.account__value')
@@ -75,7 +77,7 @@ def run(playwright,user,passw):
         page.goto('https://www.midamericanenergy.com/ecss/ViewBill/Display')
         time.sleep(5)
 
-        #bill up top will be most recent
+        # bill up top will be most recent
         most_recent_bill_element = page.query_selector('div.col-sm-6 a:first-child')
         if most_recent_bill_element:
             #fix date formatting
@@ -93,11 +95,13 @@ def run(playwright,user,passw):
             shutil.move(filepath, new_path)
             print(f"Download saved to: {new_path}")
 
-        # most_recent_bill_elements = page.query_selector_all('div.col-sm-6 a:first-child')
-        # for i, bill_element in enumerate(most_recent_bill_elements[:7]):
+        # most_recent_bill_elements = page.query_selector_all('div.col-sm-6 a')
+        # for i, bill_element in enumerate(most_recent_bill_elements[:8]):
         #     if bill_element:
         #         # Fix date formatting
         #         date_of_invoice = bill_element.text_content()
+        #         print("parsing invoice date")
+        #         print(date_of_invoice)
         #         parsed_date = datetime.strptime(date_of_invoice.strip(), "%B %d, %Y")
         #         formatted_date = parsed_date.strftime("%Y%m%d")
         #         with page.expect_download() as download_info:
@@ -124,8 +128,11 @@ unique_accounts, acct_nums = get_creds_from_db(143)
 print(unique_accounts)
 creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts]
 # creds = [{"username": os.getenv("EP_MIDAMERICAN_USERNAME"), "password": os.getenv("EP_MIDAMERICAN_PASSWORD")}]
+print (acct_nums)
+# acct_nums = ["82040-25027", "82250-25042", "82670-25044", "83510-03020", "07490-04031", "11270-26058"]
 
 with sync_playwright() as playwright:
     for cred in creds:
         print(cred)
-        run(playwright,cred['username'],cred['password'])
+        print (acct_nums)
+        run(playwright,cred['username'],cred['password'], acct_nums)

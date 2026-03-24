@@ -13,7 +13,7 @@ param (
     [string]$fresh = ""
 )
 
-& .\exec\delete_small_files.ps1 -directory $localFolder -sizeThresholdKB 5 # delete blank files outright
+& .\exec\delete_small_files.ps1 -directory $localFolder -sizeThresholdKB 2 # delete blank files outright
 
 $bucketName = 'energyprint-production'
 # $bucketName = 'energyprint-qa'
@@ -27,7 +27,7 @@ if ($null -eq $existingObjects -and -not $fresh) {
 }
 
 
-$localFiles = Get-ChildItem -Path $localFolder -Recurse -Filter $filter | Where-Object { $_.Length -ge $minFileSize * 1024 }
+$localFiles = Get-ChildItem -Path $localFolder -Filter $filter | Where-Object { $_.Length -ge $minFileSize * 1024 }
 Write-Host "Looking in $localFolder"
 foreach ($localFile in $localFiles) {
     Write-Output $localFile

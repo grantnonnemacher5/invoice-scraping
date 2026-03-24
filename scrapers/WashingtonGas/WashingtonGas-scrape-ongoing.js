@@ -46,6 +46,7 @@ const dashboardSelectors = {
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 const EXCLUDED_USERNAMES = ['********']
+const EXCLUDED_WEBSITES = ['https://portal.capturis.com/web//cihtm/cih.htm']
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
     browserHelper.submitFormPromise = overrideSubmitFormPromise
@@ -56,7 +57,7 @@ async function main() {
             online_access_password: '___!'
         },
     ]*/
-    const {uniqueAccounts} = await getAccounts(164, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts} = await getAccounts(164, {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;

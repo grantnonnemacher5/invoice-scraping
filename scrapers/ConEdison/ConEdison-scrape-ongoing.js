@@ -23,7 +23,7 @@ const customPuppeteerLaunchOptions = {
     defaultNavigationTimeout: 60 * 1000,
     defaultTimeout: 60 * 1000,
     scraperId: 7,
-    headless: false,
+    // headless: false,
     userDataDir: `${process.cwd()}\\chrome-data-dir`,
     args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
 }
@@ -62,7 +62,6 @@ async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
     const {uniqueAccounts, acctNums} = await getAccounts(62, {dateThreshold: 33}); // Has a weird issue where new bills can link to the previous bill when first added to the web site - this should help.
-    console.log("acctNums", acctNums)
     for (let account of uniqueAccounts.filter(acc => /coned.com/.test(acc.online_access_url))) {
         const baseError = {
             utility_company_scraper_id: 7, //TODO: Update this
@@ -75,7 +74,7 @@ async function main() {
 
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
+            await scrapeGlobalAccount(browserHelper.page, loginDetails, account.acct_nums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
             await savePuppeteerError(baseError, err)
@@ -102,7 +101,12 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
         await page.goto(account.accountHref, {waitUntil: 'networkidle0'});
         await page.waitForSelector(dashboardSelectors.currentBillSelector);
         debug(`[${account.accountNumber}][${i + 1}/${accounts.length}] Found current bill`);
-        await scrapeAccount(page, account.accountNumber);
+        try {
+
+            await scrapeAccount(page, account.accountNumber);
+        } catch(e) {
+            debug("error scraping account", e)
+        }
         debug(`[${account.accountNumber}][${i + 1}/${accounts.length}] Done scraping account.`);
     }
 }
@@ -128,12 +132,16 @@ async function scrapeAccount(page, accountNumber) {
     debug(`[${accountNumber}] Clicking view bill...`);
     const downloadBillAnchor = await page.$(dashboardSelectors.viewBillPdfLinkSelector);
     if (downloadBillAnchor) {
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
         downloadBillAnchor.click();
+
+        await randomSleepDuration(debug,120,180)
         
         debug(`[${accountNumber}] Clicked viewBillAnchor`);
         
         // wait for the file to be downloaded
         await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileRegex]);
+        await randomSleepDuration(debug,10,15)
         
         debug(`[${accountNumber}] invoice Downloaded...`);
         
@@ -141,9 +149,13 @@ async function scrapeAccount(page, accountNumber) {
         
         // get the file matching above regex
         const downloadedFileName = await getFileNameMatchingRegex(browserHelper.__downloadPath, dashboardSelectors.downloadedFileRegex);
+
+        await randomSleepDuration(debug,10,15)
         if (downloadedFileName) {
+            debug(`Renaming file: `, downloadedFileName, "to", targetFileName)
             await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, downloadedFileName);
         }
+        await randomSleepDuration(debug,10,15)
         // rename the file
         debug(`[${accountNumber}] invoice Renamed...`);
         

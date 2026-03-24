@@ -178,6 +178,10 @@ class BrowserHelper {
             await page.setUserAgent(userAgent);
         }
         await page.goto(loginDetails.loginUrl, this.__customLoginWaitOptions);
+        if (loginDetails.signInLinkSelector) {
+            await randomSleepDuration(this.__debug, 5,10);
+            await page.click(loginDetails.signInLinkSelector)
+        }
         await randomSleepDuration(this.__debug, 5,10);
         await page.waitForSelector(loginDetails.usernameSelector, {
             visible: true,
@@ -277,7 +281,7 @@ class BrowserHelper {
         let twoFAElement = loginDetails.twoFASelector ? await page.$(loginDetails.twoFASelector) : null;
 
         if (securityQuestionElement !== null && (await this.isElementIsVisible(securityQuestionElement))) {
-
+            console.log("I see a security question....")
             await this.handleSecurityQuestion(securityQuestionElement, loginDetails);
 
             successfulLoginElement = loginDetails.loginSuccessSelector ? await page.$(loginDetails.loginSuccessSelector) : null;

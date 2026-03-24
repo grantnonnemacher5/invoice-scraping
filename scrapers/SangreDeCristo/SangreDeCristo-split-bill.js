@@ -10,7 +10,7 @@ const {
 async function main() {
   const downloadPath = await ensureFolderExists("SangreDeCristo");
   const files = await fs.readdir(downloadPath);
-  const accountLoginTexts = ["llagree", "stongue"]
+  const accountLoginTexts = ["llagree"]
   for (loginText of accountLoginTexts) {
     const loginRegex = new RegExp(loginText, "i");
     const masterFiles = files.filter(file => loginRegex.test(file) && file.endsWith(".pdf"));

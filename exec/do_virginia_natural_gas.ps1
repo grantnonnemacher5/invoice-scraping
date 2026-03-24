@@ -1,6 +1,7 @@
-python .\scrapers\VirginiaNaturalGas\virginianaturalgas-scrape-ongoing.py
+# python .\scrapers\VirginiaNaturalGas\virginianaturalgas-scrape-ongoing.py
 $s3Dir = 'VirginiaNaturalGas'
+node .\scrapers\$s3Dir\$s3Dir-scrape-ongoing.js
 
-.\exec\upload_files.ps1 -localFolder .\pdfs\VirginiaNaturalGas -scrapeDir $s3Dir
+.\exec\upload_files.ps1 -localFolder .\pdfs\$s3Dir -scrapeDir $s3Dir
 
 node .\import\trigger-invoyage-import.js $s3Dir

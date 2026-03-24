@@ -18,7 +18,8 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     scraperId: 9,
     __requiresStealth: true,
-    __customLoginWaitOptions: {timeout: 60 * 1000}
+    __customLoginWaitOptions: {timeout: 60 * 1000},
+    // headless: false
 }
 
 let loginDetails = {
@@ -37,8 +38,8 @@ const dashboardSelectors = {
     billRowsSelector: '#billing-history-table tbody tr',
     billDateColumnSelector: 'td:nth-child(2)',
     downloadBillAnchorSelector: "a.download-bill",
-    billsPage: "https://www.pse.com/en/account-and-billing/my-accounts/bill-history/payment-history",
-    accountsPage: "https://www.pse.com/account/manage-account",
+    billsPage: "https://www.pse.com/en/account-and-billing/bill-and-payment-history",
+    accountsPage: "https://www.pse.com/en/account-and-billing/manage-account",
     accountsAPIPath: '/api/AccountSelector/GetSortedContractAccountJson',
     accountsSelectionUlSelector: '#user-info-data-table ul:nth-child(1)',
     onlyScrapeActiveAccounts: true
@@ -68,7 +69,7 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts, acctNums} = await getAccounts(167);
+    const {uniqueAccounts, acctNums} = await getAccounts(167, {dateThreshold: 30});
 
     for (const account of uniqueAccounts.filter(acc => WEBSITE_REGEX.test(acc.online_access_url))) {
         const baseError = {
@@ -82,7 +83,7 @@ async function main() {
         try {
             await browserHelper.logIn(loginDetails);
             await clickNoThanksIfVisible(browserHelper.page);
-            await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
+            await scrapeGlobalAccount(browserHelper.page, loginDetails, account.acct_nums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
             await savePuppeteerError(baseError, err)
@@ -108,6 +109,9 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
         debug(`[${loginDetails.online_access_username}]: filtered accounts`, accounts.length, JSON.stringify(accounts));
     }
 
+    console.log("Before filter:", accounts)
+    accounts = accounts.filter(acc => acctNums.map(acctNum => acctNum.replace(/[^\d]/ig, "")).includes(acc.accountNumber ))
+    console.log("After filter:", accounts)
 
     await Promise.all([
         await page.goto(dashboardSelectors.billsPage),
@@ -158,12 +162,15 @@ async function scrapeAccount(page, account) {
             debug(`[${loginDetails.online_access_username}]: No billDirectLink found for account ${account.accountNumber}`);
             return;
         }
-        const invoiceId = billDirectLink.split('/bill-history/')[1].split('&')[0];
+        console.log("Found bilLDirectLink:", billDirectLink)
+        // const invoiceId = billDirectLink.split('/bill-history/')[1].split('&')[0];
         const billDateRaw = await latestBill.$eval(dashboardSelectors.billDateColumnSelector, el => el.innerText)
         const billDate = formatDateToYYYYMMDD(billDateRaw);
 
-        const billFileName = `${vendor}_${account.accountNumber}_${billDate}_${invoiceId}.pdf`;
+        const billFileName = `${vendor}_${account.accountNumber}_${billDate}.pdf`;
         const downloadedFileName = "DownloadPaymentHistoryFile.pdf";
+
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
         debug(`[${loginDetails.online_access_username}]: Started downloading bill : ${billFileName}`);
         await latestBill.$eval(dashboardSelectors.downloadBillAnchorSelector, el => el.click());

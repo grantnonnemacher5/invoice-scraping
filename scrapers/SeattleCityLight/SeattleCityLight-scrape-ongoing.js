@@ -72,7 +72,7 @@ async function main() {
 
         try {
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(browserHelper.page, loginDetails, acctNums);
+            await scrapeGlobalAccount(browserHelper.page, loginDetails, account.acct_nums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
@@ -108,6 +108,8 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
         const wsgAccounts = await openAccountsSelectionModalAndGetAccounts(page, 'WaterSewerGarbage');
         accounts = accounts.concat(wsgAccounts);
     }
+
+    accounts = accounts.filter(acc => acctNums.includes(`${acc}`))
 
     debug(`[${loginDetails.online_access_username}] All Accounts found`, "(", accounts.length, ")", JSON.stringify(accounts));
 

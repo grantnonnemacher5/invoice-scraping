@@ -17,6 +17,7 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     args: [ '--start-maximized'],
     scraperId: 17, //TODO update this
+    // headless: false
 }
 
 const askForMfaLaterSelector = '#dt-mfa-askmeagainlater';
@@ -26,7 +27,7 @@ let loginDetails = {
     loginUrl: 'https://www.eversource.com/security/account/login?ReturnUrl=/cg/customer/accountoverview',
     usernameSelector: 'input[aria-label*="Email or Username"]',
     passwordSelector: "#password",
-    loginButtonSelector: 'button[name="Sign In"]',
+    loginButtonSelector: 'button#signIn',
     loginSuccessSelector: [askForMfaLaterSelector, signOutSelector].join(),
     signOutSelector,
     askForMfaLaterSelector,

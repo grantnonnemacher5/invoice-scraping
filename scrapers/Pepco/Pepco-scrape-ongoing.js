@@ -4,6 +4,7 @@ const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const  fs = require("fs")
+const fsPromises = require("fs").promises
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
@@ -13,6 +14,7 @@ const {
 } = require("../../helpers/scraperHelpers");
 const path = require("path");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
+const { random } = require("lodash");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -20,16 +22,19 @@ const customPuppeteerLaunchOptions = {
     __debug: debug,
     __clickUsingEvaluate: true,
     defaultNavigationTimeout: 120 * 1000,
-    defaultTimeout: 120 * 1000
+    defaultTimeout: 120 * 1000,
+    // headless: false
 }
 
 let loginDetails = {
-    initialUrl: 'https://www.pepco.com/Pages/default.aspx',
-    logInLinkSelector: 'a[href="https://secure.pepco.com/accounts/login"]',
+    // Navigate directly to the login page — it redirects to Azure B2C (exeloncorp.com)
+    // where #signInName and #password are shown together on one page
+    initialUrl: 'https://secure.pepco.com/accounts/login',
     usernameSelector: "#signInName",
     passwordSelector: "#password",
     loginButtonSelector: 'button#next',
-    loginSuccessSelector: '[aria-label="Sign Out"]',
+    // After login, we land on the LargeCustomerServices Angular dashboard which has app-root
+    loginSuccessSelector: 'app-root',
     badCredentialsSelector: "#pageErrorLeft strong",
     invalidFormDataEntered: "#error-form-id",
     online_access_username: '$$____________$$',
@@ -38,6 +43,7 @@ let loginDetails = {
 
 const dashboardSelectors = {
     selectAccountUrl: 'https://secure.pepco.com/Pages/ChangeAccount.aspx',
+    accountHistoryUrl: 'https://secure.pepco.com/MyAccount/MyBillUsage/Pages/Secure/AccountHistory.aspx',
     pageSizeSelector: 'select[name="changeAccountDT1_length"]',
     accountsApiPath: '/auth/accounts?',
     searchAccountInputSelector: '[type="search"]',
@@ -46,26 +52,22 @@ const dashboardSelectors = {
     includeHiddenAccounts: false,
     includeHiddenAccountsSelector: '#chkBxShowHidden',
     recordNotFoundSelector: '.dataTables_empty',
-    viewBillDetailsSelector: '[ng-click="viewBill()"], .pay-bill-view-bill-details span',
-    billDateSelector: '.exc-mybill-slat .exc-col2',
-    downloadBillSelector: '[ng-click="download()"]',
-    downloadPDFApiPath: '/billing/doc/',
-    useTechnicalDocumentIdAsInvoiceNumber: false,
-    billInitialFileName: 'BillImage.pdf'
+    // New bill history selectors on AccountHistory.aspx
+    viewBillSelector: 'a[ng-click*="downloadBill"]',
 }
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
-const EXCLUDED_USERNAMES = ['********']
+const EXCLUDED_USERNAMES = ['********', 'energy@highlandfleets.com']
 const EXCLUDED_WEBSITES = ['https://portal.capturis.com/web//cihtm/cih.htm']
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts, acctNums} = await getAccounts(140, {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES});
+    const {uniqueAccounts, acctNums} = await getAccounts(140, {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES, dateThreshold: 30});
 
     const savedFiles = fs.readdirSync(`./pdfs/${vendor}`)
     const savedAccounts = savedFiles.map(f => f.split("_")[1])
-    debug(    
-        "Missed accounts", 
+    debug(
+        "Missed accounts",
         acctNums.filter(
             num => !savedAccounts.includes(num.replace(/ /ig, ""))
         )
@@ -83,16 +85,14 @@ async function main() {
             // destroy chatbot if present
             browserHelper.page.on('domcontentloaded', async () => {
                 await browserHelper.page.evaluate(() => {
-                    // Select the element with the class '.oda-chat-widget'
                     const chatWidget = document.querySelector('.oda-chat-widget');
-                    // If the element exists, set its display property to 'none'
                     if (chatWidget) {
-                    chatWidget.style.display = 'none';
+                        chatWidget.style.display = 'none';
                     }
                 });
             });
 
-            await scrapeGlobalAccount(browserHelper.page);
+            await scrapeGlobalAccount(browserHelper.page, account.acct_nums);
         } catch (err) {
             debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
         }
@@ -103,7 +103,7 @@ async function main() {
     process.exit();
 }
 
-async function scrapeGlobalAccount(page) {
+async function scrapeGlobalAccount(page, acctNums) {
 
     const baseError = {
         utility_company_scraper_id: 19,
@@ -111,11 +111,16 @@ async function scrapeGlobalAccount(page) {
     }
     debug(`[${loginDetails.online_access_username}] getting accounts numbers to scrape...`);
 
-    const accountsToScrape = await getAccountsNumbersToScrape(page);
+    let accountsToScrape = (await getAccountsNumbersToScrape(page))
+
+    debug("Before filter", accountsToScrape)
+
+    accountsToScrape = accountsToScrape.filter(acctFromPage => acctNums.map(num => num.replace(/[^\d]/g, "")).includes(`${acctFromPage.accountNumber}`));
+
+    debug("After filter", accountsToScrape)
 
     debug(`[${loginDetails.online_access_username}] accounts numbers to scrape(${accountsToScrape.length})`, JSON.stringify(accountsToScrape));
 
-    // now we have accounts numbers, we can search an account by account number and open the first one to get the latest bill
     for (let i = 0; i < accountsToScrape.length; i++) {
 
         debug(`[${loginDetails.online_access_username}] (${i + 1}/${accountsToScrape.length}) scraping account [${accountsToScrape[i].accountNumber}]...`);
@@ -123,14 +128,13 @@ async function scrapeGlobalAccount(page) {
         await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
 
         if (!(await searchForAccountNumber(page, accountsToScrape[i].accountNumber))) {
-            // this should only applies when we try to search for an account number manually and not by scraping them using getAccountsNumbersToScrape(
             debug(`[${loginDetails.online_access_username}] (${i + 1}/${accountsToScrape.length}) scraping account [${accountsToScrape[i].accountNumber}]... account not found. skipping...`);
             continue;
         }
         try {
             debug(`[${loginDetails.online_access_username}] (${i + 1}/${accountsToScrape.length}) scraping account [${accountsToScrape[i].accountNumber}]... account found. scraping it...`);
             await openAccountBillsDetailsPage(page, accountsToScrape[i].accountNumber);
-    
+
             await downloadBill(page, accountsToScrape[i].accountNumber);
             debug(`[${loginDetails.online_access_username}] (${i + 1}/${accountsToScrape.length}) scraping account [${accountsToScrape[i].accountNumber}]... DONE`);
 
@@ -149,7 +153,6 @@ async function getAccountsNumbersToScrape(page) {
 
     let accountsFromApi = [];
 
-    // open change accounts page
     await page.goto(dashboardSelectors.selectAccountUrl, {waitUntil: 'networkidle0'});
 
     if (dashboardSelectors.includeHiddenAccounts) {
@@ -185,7 +188,6 @@ async function loadSelectAccountPageIfNeeded(page, accountNumber) {
     if (!page.url().includes('/Pages/ChangeAccount.aspx')) {
         debug(`[${loginDetails.online_access_username}][${accountNumber}] loading select account page...`);
         await page.goto(dashboardSelectors.selectAccountUrl, {waitUntil: 'networkidle0'});
-        // include hidden accounts is not checked by default, so we need to check it every time
         if (dashboardSelectors.includeHiddenAccounts) {
             debug(`[${loginDetails.online_access_username}][${accountNumber}] including hidden accounts...`);
             await page.click(dashboardSelectors.includeHiddenAccountsSelector);
@@ -203,12 +205,10 @@ async function loadSelectAccountPageIfNeeded(page, accountNumber) {
 async function searchForAccountNumber(page, accountNumber) {
 
     debug(`[${loginDetails.online_access_username}][${accountNumber}] searching...`);
-    // load the select accounts page if we're not on it already
     await loadSelectAccountPageIfNeeded(page, accountNumber);
 
     debug(`[${loginDetails.online_access_username}][${accountNumber}] typing...`);
 
-    // search for the account number
     await Promise.all([
         page.type(dashboardSelectors.searchAccountInputSelector, accountNumber),
         page.waitForResponse(response => response.url().includes(dashboardSelectors.accountsApiPath) && response.status() === 200)
@@ -217,98 +217,121 @@ async function searchForAccountNumber(page, accountNumber) {
     await randomSleepDuration(debug);
 
     await page.waitForSelector([dashboardSelectors.accountRowSelector, dashboardSelectors.recordNotFoundSelector].join(), {visible: true});
-    await randomSleepDuration(debug);
+    await randomSleepDuration(debug, 5, 10);
 
     return !(await page.$(dashboardSelectors.recordNotFoundSelector));
 }
 
-async function closePhoneNumberUpdateIfPresent(page) {
-    if (await page.$(".component.phone-number-update-modal")) {
-        debug("clicking .no-thanks")
-        try {
-
-            const noThanksButton = await page.$(".no-thanks")
-            if (noThanksButton) await noThanksButton.click()
-        } catch(e) {
-            debug("Error clicking no thanks:", e)
-        }
-        
-
-        await randomSleepDuration(debug);
-    }
-}
-
-
 async function openAccountBillsDetailsPage(page, accountNumber) {
 
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] clicking account view button..`);
+    debug(`[${loginDetails.online_access_username}][${accountNumber}] clicking account row to select it...`);
+    // Click the row to set it as the active account in the server session.
+    // The navigation target may vary; we catch it and move on.
     await Promise.all([
         page.click(dashboardSelectors.accountRowSelector),
-        page.waitForNavigation({waitUntil: 'networkidle0'})
+        page.waitForNavigation({ waitUntil: 'networkidle0', timeout: 30000 }).catch(() => {})
     ]);
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] clicking account view button OK`);
-    await randomSleepDuration(debug, 5,10)
+    debug(`[${loginDetails.online_access_username}][${accountNumber}] account selected — navigating to Account History...`);
 
-    await closePhoneNumberUpdateIfPresent(page)
+    // Navigate directly to the old-style AccountHistory page which still exists
+    await page.goto(dashboardSelectors.accountHistoryUrl, { waitUntil: 'networkidle0' });
 
-    // view bill details
-
-    await randomSleepDuration(debug);
-
-    await page.waitForSelector(dashboardSelectors.viewBillDetailsSelector, {visible: true});
-
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] clicking view bill details button..`);
-    await page.click(dashboardSelectors.viewBillDetailsSelector);
-    await page.waitForSelector(dashboardSelectors.billDateSelector, {visible: true});
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] clicking view bill details button OK`);
+    // Wait for the "View Bill" links to render (AngularJS populates them async)
+    await page.waitForSelector(dashboardSelectors.viewBillSelector, { visible: true, timeout: 30000 });
+    debug(`[${loginDetails.online_access_username}][${accountNumber}] Account History loaded OK`);
 }
 
 async function openLoginPage() {
-    debug(`[${loginDetails.online_access_username}] opening login page... ${loginDetails.initialUrl}`);
+    debug(`[${loginDetails.online_access_username}] opening login page...`);
     const page = await browserHelper.getPage();
-    await page.goto(loginDetails.initialUrl);
-    await page.waitForSelector(loginDetails.logInLinkSelector);
-    await randomSleepDuration(debug);
-    await browserHelper.elementClickUsingEvaluate(loginDetails.logInLinkSelector);
+    // Navigate directly — secure.pepco.com/accounts/login redirects to Azure B2C
+    // which presents #signInName and #password together on a single page
+    await page.goto(loginDetails.initialUrl, { waitUntil: 'networkidle0' });
     await page.waitForSelector(loginDetails.usernameSelector);
     loginDetails.loginUrl = page.url();
-    debug(`[${loginDetails.online_access_username}] opened login page OK ${loginDetails.loginUrl}`);
+    debug(`[${loginDetails.online_access_username}] login page ready at ${loginDetails.loginUrl}`);
 }
 
 async function downloadBill(page, accountNumber) {
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
+    const downloadPath = browserHelper.__downloadPath;
 
-    // get the bill date
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] getting bill date...`);
-    const formattedInvoiceDate = await page.$eval(dashboardSelectors.billDateSelector, el => el.innerText?.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$3$1$2"));
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] getting bill date... OK [${formattedInvoiceDate}]`);
+    try {
+        // Get bill date from the AngularJS scope of the first "View Bill" link.
+        // date is in "MM/DD/YYYY" format.
+        debug(`[${loginDetails.online_access_username}][${accountNumber}] reading bill date from scope...`);
+        const billDate = await page.evaluate(() => {
+            const el = document.querySelector('a[ng-click*="downloadBill"]');
+            if (!el) return null;
+            try {
+                const scope = angular.element(el).scope();
+                return scope && scope.group ? scope.group.date : null;
+            } catch (e) {
+                return null;
+            }
+        });
 
-    // check the download the bill anchor
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] locating download bill anchor...`);
-    const downloadPDFAnchor = await page.$(dashboardSelectors.downloadBillSelector);
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] locating download bill anchor... OK.. Clicking it...`);
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
-    const [, response] = await Promise.all([
-        downloadPDFAnchor.click(),
-        page.waitForResponse(response => response.url().includes(dashboardSelectors.downloadPDFApiPath) && response.status() === 200)
-    ]);
+        if (!billDate) throw new Error(`[${accountNumber}] Could not read bill date from Angular scope`);
 
-    let invoiceNumber = '';
-    if (dashboardSelectors.useTechnicalDocumentIdAsInvoiceNumber) {
-        const match = response.url().match(/\/(\d+)\/pdf$/);
-        invoiceNumber = match ? `_${match[1]}` : '';
-        debug(`[${loginDetails.online_access_username}][${accountNumber}] using technical document id [${invoiceNumber}] as invoice number...`);
+        // Convert "MM/DD/YYYY" → "YYYYMMDD"
+        const [month, day, year] = billDate.split('/');
+        const formattedInvoiceDate = `${year}${month.padStart(2, '0')}${day.padStart(2, '0')}`;
+        debug(`[${loginDetails.online_access_username}][${accountNumber}] bill date: ${billDate} → ${formattedInvoiceDate}`);
+
+        // Intercept window.open — downloadBill() fetches the PDF and opens a blob URL
+        await page.evaluate(() => {
+            window._pepco_blobUrl = null;
+            const origOpen = window.open;
+            window.open = function(url) {
+                if (url && String(url).startsWith('blob:')) {
+                    window._pepco_blobUrl = String(url);
+                }
+                // Don't actually open the tab
+                return null;
+            };
+        });
+
+        debug(`[${loginDetails.online_access_username}][${accountNumber}] clicking View Bill...`);
+        await page.evaluate(() => {
+            document.querySelector('a[ng-click*="downloadBill"]').click();
+        });
+
+        // Wait for the blob URL to be captured
+        await page.waitForFunction(() => !!window._pepco_blobUrl, { timeout: 30000, polling: 500 });
+
+        // Fetch the blob (it lives in the page's memory) and convert to base64
+        debug(`[${loginDetails.online_access_username}][${accountNumber}] fetching blob PDF...`);
+        const pdfBase64 = await page.evaluate(async () => {
+            const res = await fetch(window._pepco_blobUrl);
+            if (!res.ok) throw new Error(`Blob fetch failed: HTTP ${res.status}`);
+            const buf = await res.arrayBuffer();
+            const bytes = new Uint8Array(buf);
+            let binary = '';
+            const chunkSize = 8192;
+            for (let i = 0; i < bytes.length; i += chunkSize)
+                binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+            return btoa(binary);
+        });
+
+        const buffer = Buffer.from(pdfBase64, 'base64');
+        if (!buffer || buffer.length < 1000) {
+            throw new Error(`PDF too small (${buffer?.length} bytes) for account ${accountNumber}`);
+        }
+
+        const targetFileName = `${vendor}_${accountNumber}_${formattedInvoiceDate}.pdf`;
+        const finalFilePath = path.join(downloadPath, targetFileName);
+        await fsPromises.writeFile(finalFilePath, buffer);
+        debug(`[${loginDetails.online_access_username}][${accountNumber}] saved ${targetFileName} (${buffer.length} bytes)`);
+
+        await randomSleepDuration(debug, 3, 6);
+        return finalFilePath;
+
+    } catch (error) {
+        debug(`[${loginDetails.online_access_username}][${accountNumber}] downloadBill error: ${error.message}`);
+        throw error;
+    } finally {
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
+        await randomSleepDuration(debug);
     }
-
-    const targetBillFileName = `${vendor}_${accountNumber}_${formattedInvoiceDate}${invoiceNumber}.pdf`;
-
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] target bill file name: ${targetBillFileName}`);
-    await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, dashboardSelectors.billInitialFileName]);
-    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, dashboardSelectors.billInitialFileName);
-    await deleteFileIfExists(path.join(browserHelper.__downloadPath, dashboardSelectors.billInitialFileName));
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
-    debug(`[${loginDetails.online_access_username}][${accountNumber}]: File ${targetBillFileName} downloaded successfully`);
-    await randomSleepDuration(debug);
 }
 
 main()

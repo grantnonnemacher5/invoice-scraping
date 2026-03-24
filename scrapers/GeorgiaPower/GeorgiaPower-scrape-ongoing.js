@@ -15,7 +15,9 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     defaultTimeout: 90 * 1000,
     args: ['--start-maximized'],
-    scraperId: 17 //TODO update this
+    scraperId: 17, //TODO update this,
+    // headless: false,
+    // __requiresStealth: true
 }
 
 let loginDetails = {
@@ -46,7 +48,7 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(192, {dateThreshold: 29});
+    const {uniqueAccounts} = await getAccounts(192, {dateThreshold: 25});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;

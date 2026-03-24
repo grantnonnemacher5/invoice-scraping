@@ -24,6 +24,7 @@ const customPuppeteerLaunchOptions = {
     __downloadPath: null,
     __enablePageDebugging: false, // useful to debug the page screenshot and html
     scraperId: 15,
+    ignoreHTTPSErrors: true, // Ignore SSL certificate errors
 }
 
 let loginDetails = {
@@ -55,7 +56,7 @@ const EXCLUDED_USERNAMES = ['********', 'utilities@energyprint.com']
 async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(company);
-    const {uniqueAccounts, acctNums} = await getAccounts(3, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts, acctNums} = await getAccounts(3, {EXCLUDED_USERNAMES, dateThreshold: 35});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -89,14 +90,14 @@ async function scrapeGlobalAccount(page, account) {
     debug(`Total page to scrape: ${pages}`);
     for (let i = 1; i <= pages; i++) {
         debug("START: Scraping page", i);
-        await scrapeBillsFromPage(page, i, account);
+        await scrapeBillsFromPage(page, i, account.acct_nums);
         debug("END : Scraping page", i);
     }
 
 }
 
 // account is passed but unused, we can use it to filter bills for specific accounts
-async function scrapeBillsFromPage(page, index, account) {
+async function scrapeBillsFromPage(page, index, acctNums) {
 
     try {
         await randomSleepDuration(debug);
@@ -138,8 +139,8 @@ async function scrapeBillsFromPage(page, index, account) {
         for (let j = 0; j < accountsWithAccess.length; j++) {
             const accountNumber = await accountsWithAccess[j].$eval(dashboardSelectors.accountNumberInsideGlobalAccountRow, element => element?.textContent?.replace(/\s/g, ''))
             console.log(`considering ${accountNumber}`)
-            if (!accountNumber) {
-                debug("Could not parse account number!");
+            if (!accountNumber || !acctNums.some(acctNum => accountNumber.includes(acctNum))) {
+                debug("Could not parse account number or account not due for scraping!");
                 continue;
             }
             if (!(await browserHelper.isElementIsVisible(accountsWithAccess[j]))) {
@@ -192,9 +193,14 @@ async function buildAccountFilesFromMasterAccount(fileName) {
     if (!acctNum) return
     console.log("Searching for account:", acctNum)
     const accounts = await db("utility_accounts as ua").where("locating_instructions", "LIKE", `%${acctNum}%`)
+    if (!accounts.length) {
+        const newFileName = fileName.replace(acctNum, acctNum.replace(/^0+/g, ""))
+        console.log("Saving after removing 0's...", `${downloadPath}/${newFileName}`)
+        fs.copyFileSync(`${downloadPath}/${fileName}`, `${downloadPath}/${newFileName}`)
+    }
     for (account of accounts) {
         const newFileName = fileName.replace(acctNum, account.acct_num)
-        console.log("Saving...", newFileName)
+        console.log("Saving from locating instructinos...", `${downloadPath}/${newFileName}`)
         fs.copyFileSync(`${downloadPath}/${fileName}`, `${downloadPath}/${newFileName}`)
     }
 }

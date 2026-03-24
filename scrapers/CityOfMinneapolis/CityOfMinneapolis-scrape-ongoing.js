@@ -18,6 +18,11 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     scraperId: 7, // TODO update this
     __customLoginWaitOptions: {timeout: 60 * 1000},
+    __clickUsingEvaluate: true,
+    __requiresStealth: true,
+    __useDefaultUserAgent: true,
+    defaultNavigationTimeout: 60 * 1000,
+    defaultTimeout: 60 * 1000,
     // headless: false
 }
 
@@ -35,14 +40,14 @@ let loginDetails = {
 
 const dashboardSelectors = {
     accountsTableRowSelector: '#accountTable a[href*="?para=selectAccount"]',
-    viewAccountBillsSelector: 'a[onclick*="viewMyBills"]',
+    viewAccountBillsSelector: '#viewCurrentBillButton_0',
     billRowsSelector: '#billTable tbody tr',
     noBillsFoundSelector: '[name="billSelect"] .alert-info',
     billTableColumnSelector: '#billTable thead th',
     billDateColumnSelector: 'td:nth-child(2)',
     downloadBillAnchorSelector: 'a[onclick*="eBillViewerServlet"]',
     billTableIframeSelector: "#iframe-BILLINQ",
-    accountLengthSelector: 'select[name="accountTable_length"]'
+    accountLengthSelector: 'select[aria-controls="accountTable"]'
 }
 
 
@@ -115,39 +120,64 @@ async function scrapeAccount(page, account) {
         debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: opening account's bills page...`);
         await page.click(dashboardSelectors.viewAccountBillsSelector);
 
-        await page.waitForSelector(dashboardSelectors.billTableIframeSelector);
+        // await page.waitForSelector(dashboardSelectors.billTableIframeSelector);
 
-        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: getting bill info from iframe`);
-        const frame = await page.$(dashboardSelectors.billTableIframeSelector);
+        // debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: getting bill info from iframe`);
+        // const frame = await page.$(dashboardSelectors.billTableIframeSelector);
 
-        const iframe = await frame.contentFrame();
+        // const iframe = await frame.contentFrame();
 
-        await iframe.waitForSelector([dashboardSelectors.billRowsSelector, dashboardSelectors.noBillsFoundSelector].join());
+        // await iframe.waitForSelector([dashboardSelectors.billRowsSelector, dashboardSelectors.noBillsFoundSelector].join());
 
-        const bills = await iframe.$$(dashboardSelectors.billRowsSelector);
+        // const bills = await iframe.$$(dashboardSelectors.billRowsSelector);
 
-        if (!bills.length) {
-            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: No bills found`);
-            return;
-        }
-        // get latest bill
-        const latestBill = bills[0];
+        // if (!bills.length) {
+        //     debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: No bills found`);
+        //     return;
+        // }
+        // // get latest bill
+        // const latestBill = bills[0];
 
-        const billDateRaw = await latestBill.$eval(dashboardSelectors.billDateColumnSelector, el => el.innerText)
-        const billDate = formatDateToYYYYMMDD(billDateRaw);
+        // const billDateRaw = await latestBill.$eval(dashboardSelectors.billDateColumnSelector, el => el.innerText)
+        // const billDate = formatDateToYYYYMMDD(billDateRaw);
+        // Wait for the element to be present (adjust timeout if needed)
+        await page.waitForSelector('#my_account_current_due_date strong', { timeout: 30000 });
+
+        // Extract and parse the date in one evaluate call
+        const billDate = await page.evaluate(() => {
+            const el = document.querySelector('#my_account_current_due_date strong');
+            if (!el) {
+                throw new Error('Due date element not found');
+            }
+
+            const text = el.textContent.trim(); // e.g., "Jan 23, 2026"
+
+            // Parse the date string (JavaScript Date handles "MMM DD, YYYY" format reliably)
+            const date = new Date(text);
+
+            if (isNaN(date.getTime())) {
+                throw new Error(`Invalid date format: ${text}`);
+            }
+
+            // Format as YYYYMMDD using locale that outputs YYYY-MM-DD, then remove dashes
+            // 'en-CA' (Canadian English) reliably produces YYYY-MM-DD
+            return date.toLocaleDateString('en-CA').replace(/-/g, '');
+        });
+
 
         const billFileName = `${vendor}_${account.accountNumber}_${billDate}.pdf`;
         const downloadedFileName = "eBill.pdf";
+        await page.click(dashboardSelectors.viewAccountBillsSelector);
 
-        const billPDFLink = await getBillDirectPDFLink(latestBill);
-        if (!billPDFLink) {
-            debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Returning...`);
-            return;
-        }
-        debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Built billPDFLink OK`, billPDFLink);
+        // const billPDFLink = await getBillDirectPDFLink(latestBill);
+        // if (!billPDFLink) {
+        //     debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Returning...`);
+        //     return;
+        // }
+        // debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: Built billPDFLink OK`, billPDFLink);
         debug(`[${account.online_access_username}]: Started downloading bill : ${billFileName}`);
 
-        await openPDFPage(page, account, billPDFLink);
+        // await openPDFPage(page, account, billPDFLink);
 
         await waitUntilFilesExist(browserHelper.__downloadPath, [downloadedFileName, billFileName]);
         await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, downloadedFileName);

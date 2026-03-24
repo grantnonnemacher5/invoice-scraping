@@ -26,12 +26,13 @@ async function main() {
     const page = await browser.newPage();
 
     // Navigate to the login page
-
+    const date29DaysAgo = DateTime.now().minus({ days: 29 }).toISODate();
 
     const accounts = await db("utility_accounts")
                             .where("delivery_method", "LIKE", "%online%")
                             .whereIn("status", ["Active", "Onboarding"])
                             .andWhere({utility_company_id: 1759})
+                            .where("latest_invoice_date", "<", date29DaysAgo)
                             .select("online_access_username", "online_access_password", "acct_num")
 
     const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username )
@@ -106,12 +107,12 @@ async function main() {
               if (viewInvoiceLink) {
                 await sleep(2000) 
                 await page.evaluate(el => el.click(), viewInvoiceLink);
-                await sleep(10000)
+                await sleep(20000)
                 const newFileName = `pdfs/StJohnsUtilityDepartment/StJohnsUtilityDepartment_${acctNum || online_access_username}_${formattedDate}.pdf`
                 const files = await fs.readdir('pdfs');
                 const pdfFile = files.find(file => /^\d+\.pdf$/.test(file));
                 try {
-                await fs.rename(`pdfs/${pdfFile}`, newFileName)
+                  await fs.rename(`pdfs/${pdfFile}`, newFileName)
                 } catch(e) {
                   console.log("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!file not found for ", acctNum)
                 }

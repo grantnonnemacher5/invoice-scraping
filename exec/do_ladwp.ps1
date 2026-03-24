@@ -1,7 +1,6 @@
-$dayOfWeek = (Get-Date).DayOfWeek
 $s3Dir = "LADepartmentOfWaterAndPower"
-# Check if it's Wednesday
-node .\scrapers\$s3Dir\$s3Dir-scrape-ongoing.js
+
+node .\scrapers\$s3Dir\$s3Dir-scrape-ongoing-new.js
 
 .\exec\upload_files.ps1 -localFolder .\pdfs\$s3Dir -scrapeDir $s3Dir
 

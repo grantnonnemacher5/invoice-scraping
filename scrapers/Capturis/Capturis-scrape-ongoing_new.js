@@ -8,6 +8,8 @@ const {
 } = require("../../helpers/scraperHelpers");
 const {savePuppeteerError} = require("../../helpers/errorHelpers")
 const path = require("path");
+const db = require("../../data/dw-config");
+const { random } = require("lodash");
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -27,7 +29,6 @@ let loginDetails = {
     capturisInvoiceBaseUrl: 'https://portal.capturis.com/web/',
     invoiceFileNameFromServer: 'civinv.pdf',
     // copied from capturis hive's card
-    accountsNumbers: ["5502 0723 494", "110085851274", "110085855382", "69385", "1025160-030", "69313", "69445", "2040369-001", "320003664929", "320004932499", "320004116853", "110089226382", "69383", "1025160-011", "1025160-012", "1025160-013", "1025160-024", "1025160-015", "320004116663", "0259681000", "0541911000", "1012780000", "1838611000", "3396241000", "6866090000", "8436571000", "8739890000", "0760040000", "1104010000", "1861641000", "4167031000", "8700607785", "0227290000", "1152102000", "3004821000", "3066802000", "3695330000", "4260412000", "4886570000", "6992331000", "1094381", "684109", "302717", "684110", "684112", "684111", "10-7507897", "5000 6821 727", "5502 2926 376", "5502 3727 443", "5501 4257 947", "5502 1143 056", "5502 2162 543", "5502 2267 730", "5502 0393 892", "112315", "220002700510", "220000088017", "220004400424", "220004400960", "120001343637", "120001644760", "120001343041", "120001343322", "120001632922", "8566341000", "5293970000", "77502-3", "77003-2", "233142-9", "233148-6", "233145-2", "3854", "3361", "2127", "4176", "4853", "103503", "104371", "103502", "71660-01", "71155001", "003-0352250-1", "004-0402305-1", "004-0402300-1", "004-0402500-1", "004-0402400-1", "320004118586", "320004117653", "320004118370", "320004117414", "320004117018", "320005600285", "320004116127", "110 142 541 470", "3540370-01", "3007468", "7655252932", "5225595296", "08-338013-00", "08-338012-00", "08-338014-00", "3007556", "2017678-0"]
 }
 
 const dashboardSelectors = {
@@ -39,46 +40,101 @@ const dashboardSelectors = {
     maxYearsBack: 5
 }
 
+function extractAccountNumber(inputString) {
+    // Regex pattern: flexible for prefix variations, captures non-space/non-dot chars until optional dot
+    const pattern = /Account ?#:\s*([^.\s]+)\.?/i;
+    
+    const match = inputString.match(pattern);
+    if (match && match[1]) {
+      return match[1].trim();  // Return the captured group, trimmed of any extraneous whitespace
+    }
+    
+    return null;  // Return null if no match found
+  }
+
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
-const customerNames = ["Medstar Health", "Valley Health", ]
+const customerNames = [ "Medstar Health", "Valley Health",]
 
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
-    const {uniqueAccounts, acctNums} = await getAccounts({online_access_url: "https://portal.capturis.com/web//cihtm/cih.htm"}, {dateThreshold: 32}); // TODO: update the id!
-/*
-    const uniqueAccounts = [{
-        online_access_username: "utilities@energyprint.com",
-        online_access_password: "****",
-        capturisAccountSelectName: 
-    }];
-*/
-    for (let account of uniqueAccounts.filter(acc => /capturis/.test(acc.online_access_url) )) {
+    const { uniqueAccounts, acctNums } = await getAccounts({
+        online_access_url: "https://portal.capturis.com/web//cihtm/cih.htm"
+    }, { dateThreshold: 31 });
+
+    for (let account of uniqueAccounts.filter(acc => /capturis/.test(acc.online_access_url))) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
-        loginDetails.accountsNumbers = acctNums;
-        console.log(acctNums)
-        for (let customerName of customerNames) {
 
-            loginDetails.capturisAccountSelectName = customerName;
-            debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
-            const baseError = {
-                utility_company_scraper_id: 16, //TODO: Update this
-                online_access_username: loginDetails.online_access_username,
+        // Fetch all relevant accounts from DB
+        const accounts = await db("utility_accounts")
+            .where({ online_access_url: "https://portal.capturis.com/web//cihtm/cih.htm" })
+            .whereIn("acct_num", acctNums);
+
+        // Build mapping: locating instruction number → real acct_num
+        const liToRealAcctNumMap = {};
+        accounts.forEach(acc => {
+            if (acc.locating_instructions) {
+                const liNumber = extractAccountNumber(acc.locating_instructions);
+                if (liNumber) {
+                    liToRealAcctNumMap[liNumber] = acc.acct_num;
+                }
             }
-            
+            // Also map the real acct_num to itself (fallback)
+            liToRealAcctNumMap[acc.acct_num] = acc.acct_num;
+        });
+
+        // Extract all unique search numbers (from locating instructions + real acct_nums)
+        const locatingInstructionNumbers = new Set(
+            accounts
+                .filter(acc => acc.locating_instructions)
+                .map(acc => extractAccountNumber(acc.locating_instructions))
+                .filter(Boolean)
+        );
+
+        loginDetails.accountsNumbers = [...new Set([...locatingInstructionNumbers, ...acctNums])];
+        loginDetails.liToRealAcctNumMap = liToRealAcctNumMap; // Attach map for use in scraping
+
+        for (let customerName of customerNames) {
+            loginDetails.capturisAccountSelectName = customerName;
+
+            // Filter locating instructions containing the customer name
+            const relevantLIs = accounts
+                .filter(acc => 
+                    acc.locating_instructions && 
+                    acc.locating_instructions.toLowerCase().includes(customerName.toLowerCase())
+                );
+
+            const liNumbersFromCustomer = new Set(
+                relevantLIs
+                    .map(acc => extractAccountNumber(acc.locating_instructions))
+                    .filter(Boolean)
+            );
+
+            const finalSearchNumbers = [...new Set([...liNumbersFromCustomer, ...acctNums])];
+            loginDetails.accountsNumbers = finalSearchNumbers;
+
+            debug(`\n\n\n\n\n\n START: ===================================== ${vendor} | ${customerName} | ${loginDetails.online_access_username} ======================================================`);
+
+            const baseError = {
+                utility_company_scraper_id: 16,
+                online_access_username: loginDetails.online_access_username,
+            };
+
             try {
                 await login(loginDetails);
                 await scrapeGlobalAccount(account);
             } catch (err) {
-                debug(err)
-                await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
-                debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
+                debug(err);
+                await savePuppeteerError({ ...baseError, screenshots: browserHelper.screenshotLog }, err);
+                debug("Error scraping account: (", loginDetails.online_access_username, ")", err);
             }
+
             await browserHelper.closeCurrentContext();
             debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         }
     }
+
     await browserHelper.closeBrowser();
     process.exit();
 }
@@ -92,32 +148,36 @@ async function scrapeGlobalAccount(account) {
     }, dashboardSelectors.billDetailsSelector);
     debug(`[${loginDetails.online_access_username}] - opened bill details page`);
 
-    for (let accountNumber of loginDetails.accountsNumbers) {
+    for (let searchNumber of loginDetails.accountsNumbers) {
         await deleteFileIfExists(path.join(browserHelper.__downloadPath, loginDetails.invoiceFileNameFromServer));
-        await scrapeAccount(page, accountNumber);
+        await scrapeAccount(page, searchNumber);
         await deleteFileIfExists(path.join(browserHelper.__downloadPath, loginDetails.invoiceFileNameFromServer));
     }
 }
 
-async function scrapeAccount(page, accountNumber) {
-
+async function scrapeAccount(page, searchNumber) {
     let monthsBack = 1;
+    const normalizedSearchNumber = searchNumber.replace(/\s|-/g, '');
 
-    accountNumber = accountNumber.replace(/\s|-/g, '');
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] - starting scraping account...`);
+    // Resolve the real acct_num for filename using the map (fallback to searchNumber if not found)
+    const realAcctNum = loginDetails.liToRealAcctNumMap[normalizedSearchNumber] || searchNumber;
+
+    debug(`[${loginDetails.online_access_username}][${normalizedSearchNumber}] - starting scraping account... (real acct_num: ${realAcctNum})`);
 
     await page.waitForSelector(dashboardSelectors.fromDateSelector);
     await page.waitForSelector(dashboardSelectors.goButtonSelector);
     await page.waitForSelector(dashboardSelectors.accountNumberInputSelector);
 
-    await goBackXMonth(page, monthsBack); // initialize fromDate to last year
+    await goBackXMonth(page, monthsBack);
 
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] - typing account number...`);
-    await page.evaluate(function (selector, value) {
-        document.querySelector(selector).value = value;
-    }, dashboardSelectors.accountNumberInputSelector, accountNumber);
+    debug(`[${loginDetails.online_access_username}][${normalizedSearchNumber}] - typing account number...`);
+    await page.evaluate(
+        (selector, value) => { document.querySelector(selector).value = value; },
+        dashboardSelectors.accountNumberInputSelector,
+        normalizedSearchNumber
+    );
 
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] - clicking go button...`);
+    debug(`[${loginDetails.online_access_username}][${normalizedSearchNumber}] - clicking go button...`);
     await Promise.all([
         page.click(dashboardSelectors.goButtonSelector),
         page.waitForNavigation()
@@ -125,7 +185,7 @@ async function scrapeAccount(page, accountNumber) {
 
     await randomSleepDuration(debug);
 
-    debug(`[${loginDetails.online_access_username}][${accountNumber}] - searching for invoices...`);
+    debug(`[${loginDetails.online_access_username}][${normalizedSearchNumber}] - searching for invoices...`);
     while (await page.$(dashboardSelectors.invoiceTableRowSelector) === null && monthsBack < dashboardSelectors.maxYearsBack) {
         monthsBack++;
         await goBackXMonth(page, monthsBack);
@@ -133,27 +193,38 @@ async function scrapeAccount(page, accountNumber) {
 
     const mostRecentInvoices = await page.$$(dashboardSelectors.invoiceTableRowSelector);
     if (!mostRecentInvoices.length) {
-        debug(`[${loginDetails.online_access_username}][${accountNumber}] - No invoices found within the last ${dashboardSelectors.maxYearsBack} years.`);
+        debug(`[${loginDetails.online_access_username}][${normalizedSearchNumber}] - No invoices found within the last ${dashboardSelectors.maxYearsBack} years.`);
         return;
     }
 
-    for (const mostRecentInvoice of mostRecentInvoices) {
-        const invoiceDate = await mostRecentInvoice.$eval('td:nth-child(7)', node => node.innerText.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$3$1$2"));
-        const invoiceNumber = (await mostRecentInvoice.$eval('td:nth-child(6)', node => node.innerText)) || (await mostRecentInvoice.$eval('td:nth-child(5)', node => node.innerText)); // using either the vendor invoice # (if available) or capturis invoice #
-        const invoicePdf = await mostRecentInvoice.$('td:nth-child(10) a');
-        debug(`[${loginDetails.online_access_username}][${accountNumber}] - Found invoice: ${invoiceNumber} | ${invoiceDate}`);
+    for (const invoiceRow of mostRecentInvoices) {
+        const invoiceDate = await invoiceRow.$eval('td:nth-child(7)', node =>
+            node.innerText.replace(/(\d{2})\/(\d{2})\/(\d{4})/, "$3$1$2")
+        );
+        const invoiceNumber = (await invoiceRow.$eval('td:nth-child(6)', node => node.innerText).catch(() => null)) ||
+                              (await invoiceRow.$eval('td:nth-child(5)', node => node.innerText));
 
-        const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}_${invoiceNumber}.pdf`;
-        debug(`[${loginDetails.online_access_username}][${accountNumber}] - Downloading invoice...`);
-        await deleteFilesWithoutPrefix(this.browserHelper.__downloadPath, vendor)
-        await invoicePdf.click();
-        debug(`[${loginDetails.online_access_username}][${accountNumber}] - invoice ${targetBillFileName} download started. Waiting for file to save...`);
-        await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, loginDetails.invoiceFileNameFromServer]);
-        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, loginDetails.invoiceFileNameFromServer);
+        debug(`[${loginDetails.online_access_username}][${normalizedSearchNumber}] - Found invoice: ${invoiceNumber} | ${invoiceDate}`);
+
+        // Use the REAL acct_num in the filename
+        const targetBillFileName = `${vendor}_${realAcctNum}_${invoiceDate}_${invoiceNumber}.pdf`;
+
+        debug(`[${loginDetails.online_access_username}][${normalizedSearchNumber}] - Downloading invoice as ${targetBillFileName}...`);
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
+
+        const invoicePdfLink = await invoiceRow.$('td:nth-child(10) a');
+        if (invoicePdfLink) {
+            try {
+                await invoicePdfLink.click();
+                await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, loginDetails.invoiceFileNameFromServer]);
+                await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, loginDetails.invoiceFileNameFromServer);
+            } catch (e) {
+                console.log("Error downloading file", e);
+            }
+        }
+
         await deleteFileIfExists(path.join(browserHelper.__downloadPath, loginDetails.invoiceFileNameFromServer));
-        debug(`[${loginDetails.online_access_username}][${accountNumber}] - invoice ${targetBillFileName} download finished.`);
-
-        
+        debug(`[${loginDetails.online_access_username}][${normalizedSearchNumber}] - invoice ${targetBillFileName} download finished.`);
 
         await randomSleepDuration(debug);
     }

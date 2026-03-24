@@ -21,9 +21,10 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     __debug: debug,
     __clickUsingEvaluate: true,
+    __requiresStealth: true,
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
-    headless: true
+    // headless: false
 
 }
 
@@ -183,6 +184,15 @@ async function scrapeAccountsFromPage(page)  {
             page.waitForNavigation({waitUntil: 'networkidle0'})
         ])
         // debug(`[${loginDetails.online_access_username}][page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: Back to accounts page...`);
+        await randomSleepDuration(debug);
+        if (await page.$(dashboardSelectors.itemsPerPageSelectSelector)) {
+            debug(`[${loginDetails.online_access_username}]: Selecting 50 accounts per page... (to minimize back & fourth navigation)`);
+            await Promise.all([
+                page.select(dashboardSelectors.itemsPerPageSelectSelector, '50'),
+                page.waitForNavigation({waitUntil: 'networkidle0'})
+            ]);
+            
+        }
         await randomSleepDuration(debug);
     }
 

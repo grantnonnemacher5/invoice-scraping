@@ -15,6 +15,8 @@ const vendor = getCompanyNameFromFile(__filename);
 
 const customPuppeteerLaunchOptions = {
     args: ['--start-maximized'],
+    headless: false,
+    // __requiresStealth: true,
     scraperId: 17, //TODO update this
 }
 
@@ -23,7 +25,7 @@ let loginDetails = {
     usernameSelector: 'input[name="identifier"]',
     selectPasswordAuth: '[aria-label="Select Password."]', // they have a two steps login process (users can select password or 2FA, and we choose password by default)
     passwordSelector: 'input[name="credentials.passcode"]',
-    loginButtonSelector: '.button-primary[data-category="Login"]',
+    loginButtonSelector: '.button-primary[data-category="Login"],.button-primary[value="Verify"]',
     loginSuccessSelector: '[data-logout-url="/logout"]',
     badCredentialsSelector: ".okta-form-infobox-error span:not(.icon)",
     online_access_username: '$$____________$$',
@@ -32,12 +34,17 @@ let loginDetails = {
 
 const dashboardSelectors = {
     billsPage: 'https://www.consumersenergy.com/customer/account/account-history',
-    accountsDropDownSelector: '#selectedAccount option',
+    accountsDropDownSelector: '.pid-single-accountnumber ul li',
     singleAccountSelector: '.wp-account-selector p',
-    firstBillSelector: 'tr.ctrl-history-bill-row',
+    firstBillSelector: '.pay-now',
     billLinkSelector: '#viewPdfAccountHistory',
     downloadedFileName: 'GetBillFile.pdf',
     billsHistoryApiPath: '/GetBillingHistory?',
+    accountsDropDownButton: '.dropdown-toggle',
+    accountsDropDownMenu: '.dropdown-menu',
+    accountsDropDownSelector: 'ul.dropdown-filter-list li.dropdown-item',
+    downloadLinkSelector: '#downloadPdfAccountHistory',
+    downloadedFileName: 'account_history.pdf',
 }
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
@@ -90,36 +97,73 @@ async function scrapeGlobalAccount(page, account) {
 
 async function scrapeAccount(page, account) {
     debug(`[${loginDetails.online_access_username}][${account.accountNumber}] Scraping account...`);
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
 
     try {
         debug(`[${loginDetails.online_access_username}][${account.accountNumber}] Account loaded...`);
 
-        if (!(await page.$(dashboardSelectors.firstBillSelector))) {
-            return debug(`[${loginDetails.online_access_username}][${account.accountNumber}] No bills found...`);
+        // Wait for the download link to be available after page reload/API update
+        await page.waitForSelector(dashboardSelectors.downloadLinkSelector, { visible: true });
+
+        // Generate a deterministic filename using the current date and account number
+        const currentDate = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const billFileName = `${vendor}_${account.accountNumber}_${currentDate}.pdf`;
+
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] Downloading account history...`, billFileName);
+
+        // Click the download link
+        await Promise.all([
+            page.click(dashboardSelectors.downloadLinkSelector),
+            page.waitForResponse(response => response.url().includes('/download') || response.status() === 200), // Adjust to match download trigger if needed
+        ]);
+
+        debug("Received response... downloading")
+
+        await randomSleepDuration(debug, 15,20)
+
+        // Dynamically find the newly downloaded PDF file matching the pattern {numbers}.pdf
+        const fs = require('fs').promises;
+        const path = require('path');
+        const downloadDir = browserHelper.__downloadPath;
+        const pdfPattern = /^\d+\.pdf$/; // Regular expression for files like 207148129229.pdf
+        let downloadedFileName = null;
+
+        // Poll the download directory until a matching file is found
+        const maxWaitTime = 30000; // 30 seconds max wait
+        const pollInterval = 1000; // Check every 1 second
+        const startTime = Date.now();
+
+        while (Date.now() - startTime < maxWaitTime) {
+            const files = await fs.readdir(downloadDir);
+            const pdfFiles = files.filter(file => pdfPattern.test(file));
+            if (pdfFiles.length > 0) {
+                // Sort by modification time to get the most recent file
+                const fileStats = await Promise.all(
+                    pdfFiles.map(async file => ({
+                        file,
+                        stats: await fs.stat(path.join(downloadDir, file))
+                    }))
+                );
+                fileStats.sort((a, b) => b.stats.mtimeMs - a.stats.mtimeMs);
+                downloadedFileName = fileStats[0].file;
+                break;
+            }
+            await new Promise(resolve => setTimeout(resolve, pollInterval));
         }
 
-        const firstBill = await page.$(dashboardSelectors.firstBillSelector);
-        const billDateRaw = await firstBill.$eval('td:nth-child(1)', element => element?.textContent.trim());
-        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] first bill date raw`, billDateRaw);
-        const billDate = formatDateToYYYYMMDD(billDateRaw);
+        if (!downloadedFileName) {
+            throw new Error(`No PDF file matching pattern ${pdfPattern} found in ${downloadDir}`);
+        }
 
-        const anchor = await firstBill.$(dashboardSelectors.billLinkSelector);
-        const documentNumber = await anchor.evaluate(el => el.getAttribute('data-doc-number'));
-        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] first bill information`, "billDate", billDate, "documentNumber", documentNumber);
-        const billFileName = `${vendor}_${account.accountNumber}_${billDate}_${documentNumber}.pdf`;
-        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] Downloading bill...`, billFileName);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] Renaming file`, downloadedFileName, 'to', billFileName);
+        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, downloadedFileName);
 
-        await anchor.click();
-        await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileName]);
-        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] renaming file`, dashboardSelectors.downloadedFileName, 'to', billFileName);
-        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, dashboardSelectors.downloadedFileName);
-        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] Bill downloaded...`, billFileName);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] Account history downloaded...`, billFileName);
     } catch (err) {
         debug(`[${loginDetails.online_access_username}][${account.accountNumber}] Error scraping account...`, err);
     }
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
+    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
 }
 
 async function getAccountsListFromSelectDiv(page) {
@@ -128,8 +172,8 @@ async function getAccountsListFromSelectDiv(page) {
             const accountsList = Array.from(document.querySelectorAll(accountsDropDownSelector));
             return accountsList.map((account) => {
                 return {
-                    isSelected: account.hasAttribute('selected'),
-                    accountNumber: account.getAttribute('value'),
+                    isSelected: account.hasAttribute('selected') || account.classList.contains('selected'),
+                    accountNumber: account.getAttribute('data-value'),
                 }
             });
         }, dashboardSelectors.accountsDropDownSelector);
@@ -170,26 +214,60 @@ async function openBillsPage(page) {
 }
 
 async function selectAccount(page, account) {
-
     debug(`[${loginDetails.online_access_username}] Selecting account: ${account.accountNumber}`);
 
-    // check if already selected
-    if (account.isSelected) {
+    // Check if already selected
+    const selectedText = await page.evaluate(() => document.querySelector('#selectedAccount')?.textContent.trim());
+    if (selectedText.includes(account.accountNumber)) {
         return debug(`[${loginDetails.online_access_username}] Account already selected: ${account.accountNumber}`);
     }
 
-    // remove selected attribute from all options, set new account as selected and trigger a form change
+    // Define the dropdown button selector
+    const dropdownButtonSelector = '#pidwrapper .dropdown-toggle';
+
+    // Wait for the dropdown button to be visible and interactable
+    await page.waitForSelector(dropdownButtonSelector, { visible: true, timeout: 10000 });
+
+    // Forcefully scroll to the element to ensure it’s in view
+    await page.evaluate((selector) => {
+        const element = document.querySelector(selector);
+        if (element) {
+            element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+    }, dropdownButtonSelector);
+
+    // Click the dropdown button using JavaScript to bypass potential overlay issues
+    await page.evaluate((selector) => {
+        const button = document.querySelector(selector);
+        if (button) {
+            button.click();
+        }
+    }, dropdownButtonSelector);
+
+    // Wait for the dropdown menu to open (check for aria-expanded or show class)
+    await page.waitForSelector('#pidwrapper .dropdown-menu.show', { visible: true, timeout: 10000 });
+
+    // Click the specific account li element
+    const accountSelector = `${dashboardSelectors.accountsDropDownSelector}[data-value="${account.accountNumber}"]`;
+    await page.waitForSelector(accountSelector, { visible: true, timeout: 10000 });
+
+    // Scroll to the account item and click using JavaScript for reliability
+    await page.evaluate((selector) => {
+        const element = document.querySelector(selector);
+        if (element) {
+            element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            element.click();
+        }
+    }, accountSelector);
+
+    // Wait for the API response and for the dropdown to close
     await Promise.all([
-        page.evaluate((accountsDropDownSelector, accountNumber) => {
-            const accountsList = Array.from(document.querySelectorAll(accountsDropDownSelector));
-            accountsList.forEach((account) => {
-                account.removeAttribute('selected');
-            });
-            document.querySelector(`${accountsDropDownSelector}[value="${accountNumber}"]`).setAttribute('selected', 'selected');
-            document.querySelector('#selectedAccount').dispatchEvent(new Event('change'));
-        }, dashboardSelectors.accountsDropDownSelector, account.accountNumber),
-        page.waitForResponse(response => response.url().includes(dashboardSelectors.billsHistoryApiPath))
-    ])
+        page.waitForSelector('#pidwrapper .dropdown-menu', { hidden: true, timeout: 10000 })
+    ]);
+
+    debug("Selecting account....")
+    await randomSleepDuration(debug, 20, 30)
+
 
     debug(`[${loginDetails.online_access_username}] Account selected: ${account.accountNumber}`);
 }

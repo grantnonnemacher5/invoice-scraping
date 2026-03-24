@@ -60,7 +60,7 @@ async function main() {
         console.log("logging in")
         await Promise.all([
           await page.click('.btn.btn-primary.pull-right'),
-          page.waitForSelector("uib-accordion")
+          page.waitForSelector(".panel-group")
         ])
 
         let done = false;
@@ -85,7 +85,7 @@ async function main() {
             console.log("Clicking on the bill link")
             await deleteNonDirectoryFiles("pdfs/")
             await page.click(`button[ng-click="gotoFirstStatementNumber('/Customer/Bills/Detail', account)"]`)
-            await sleep(60000)
+            await sleep(120000)
             console.log(invoiceDate)
             const newFileName = `pdfs/CityOfBloomington/CityOfBloomington_${acctNum || online_access_username}_${convertDateToYYYYMMDD(invoiceDate)}.pdf`
             try {

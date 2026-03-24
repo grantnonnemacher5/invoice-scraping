@@ -60,7 +60,7 @@ class SmarthubCoopScraper {
 
             try {
                 await this.browserHelper.logIn(this.loginDetails);
-                await this.scrapeGlobalAccount(this.browserHelper.page, this.loginDetails, acctNums);
+                await this.scrapeGlobalAccount(this.browserHelper.page, this.loginDetails, account.acct_nums);
             } catch (err) {
                 this.debug("Error scrapping account: (", this.loginDetails.online_access_username, ")", err);
                 await savePuppeteerError(baseError, err)
@@ -82,11 +82,14 @@ class SmarthubCoopScraper {
             page.waitForNavigation({waitUntil: 'networkidle0'})
         ])
 
-        const accountsJsonDataJsonData = await page.evaluate(() => {
+        let accountsJsonDataJsonData = await page.evaluate(() => {
             return JSON.parse(document.querySelector('body').innerText)
         })
 
+        accountsJsonDataJsonData = accountsJsonDataJsonData.filter(account => acctNums.includes(account.account))
+
         this.debug(`[${loginDetails.online_access_username}] Found (${accountsJsonDataJsonData.length}) accounts:`, JSON.stringify(accountsJsonDataJsonData));
+
 
         for (let i = 0; i < accountsJsonDataJsonData.length; i++) {
             const account = accountsJsonDataJsonData[i];

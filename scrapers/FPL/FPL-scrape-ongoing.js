@@ -5,10 +5,12 @@ const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    getAccounts, waitUntilFilesExist, ensureFileIsSavedWithCorrectName, deleteFilesWithoutPrefix
+    getAccounts, waitUntilFilesExist, ensureFileIsSavedWithCorrectName
 } = require("../../helpers/scraperHelpers");
 const {savePuppeteerError} = require("../../helpers/errorHelpers");
 const { random } = require("lodash");
+const path = require("path")
+const fs = require("fs").promises
 
 const company = getCompanyNameFromFile(__filename);
 
@@ -16,7 +18,7 @@ const customPuppeteerLaunchOptions = {
     __requireStealth: true,
     args: ['--start-maximized'],
     __clickUsingEvaluate: true,
-    defaultTimeout: 120 * 1000,
+    defaultTimeout: 30 * 1000,
     // headless: false
 }
 
@@ -47,7 +49,7 @@ const dashboardSelectors = {
     accountsSelectionPageLink: "https://www.fpl.com/my-account/account-landing.html",
     multiDashboardLink: "https://www.fpl.com/my-account/multi-dashboard.html",
     accountsSelectionPagePartialLink: '/my-account/account-landing.html',
-    billIsBeingDownloadedApiPath: '/document-api/resources/',
+    billIsBeingDownloadedApiPath: 'documentretrieval/resources',
     accountSummaryLoadedApiPath: '/bill-history?',
     accountsApiPath: '/cs/customer/v1/resources/account',
     // maxAccountsFromEachPage: 4, // For dev purposes
@@ -74,7 +76,7 @@ async function main() {
             await browserHelper.logIn(loginDetails);
             debug("Logged in")
             await randomSleepDuration(debug, 3,5)
-            await scrapeGlobalAccount(browserHelper.page, account, acctNums);
+            await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
             debug("Error scrapping account: ", err)
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
@@ -87,7 +89,7 @@ async function main() {
     process.exit();
 }
 
-async function scrapeGlobalAccount(page, account, acctNums) {
+async function scrapeGlobalAccount(page, account) {
 
     debug(`[${loginDetails.online_access_username}]: Scrape global account`);
     // FPL region
@@ -99,81 +101,15 @@ async function scrapeGlobalAccount(page, account, acctNums) {
             await goToFplDashboard(page);
             await enterAccountNumberAndClick(page, acctNum)
         } catch(e) {
-            console.log(`Error scraping ${acctNum}`)
-        }
-
-    }
-}
-
-async function scrapePageAccounts(page, index = 1) {
-
-    debug(`[${loginDetails.online_access_username}]: Scrape page ${index} accounts`);
-    await goToAccountSelectionPageUntilItsProperlyDisplayed(page);
-
-    const accountsLength = await page.$$eval(dashboardSelectors.accountItemSelector, el => el.length);
-    debug(`[${loginDetails.online_access_username}]: Found ${accountsLength} accounts`);
-
-    for (let i = 0; i < accountsLength; i++) {
-        debug(`[${loginDetails.online_access_username}]: Scrape account ${i + 1}/${accountsLength} from page ${index} | start`);
-
-        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
-        await goToAccountSelectionPageUntilItsProperlyDisplayed(page);
-
-        try {
-            debug("Starting try block")
-            const accountItemSelector = 'ul li:nth-child(' + (i + 1) + ') ';
-            await page.waitForSelector(accountItemSelector);
-
-            const accountNumber = await page.$eval(accountItemSelector + dashboardSelectors.accountNumberSelector, el => el.innerText.trim());
-            const status = await page.$eval(accountItemSelector + dashboardSelectors.accountStatusSelector, el => el.innerText.trim());
-            debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | ${status} | start`);
-
-            const JSONResponse = await retryClickOnAccountSummaryAndGetBill(page, accountNumber, accountItemSelector);
-
-            debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} opened account summary page`);
-
-            if (!(JSONResponse.data?.count)) {
-                debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} has no recent bills`);
-                debug(`[${loginDetails.online_access_username}]: Scrape account ${i + 1}/${accountsLength} from page ${index} | done`);
-                continue
+            console.log(`Error scraping ${acctNum}`, e)
+            const baseError = {
+                utility_company_scraper_id: 10, // TODO update
+                online_access_username: loginDetails.online_access_username,
             }
-
-            debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} has recent bills`);
-            await page.waitForSelector(dashboardSelectors.viewBillSelector, {timeout: 60000});
-
-            await Promise.all([
-                browserHelper.elementClickUsingEvaluate(dashboardSelectors.viewBillSelector),
-                page.waitForSelector(dashboardSelectors.downloadBillSelector, {timeout: 120000})
-            ]);
-
-            await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
-
-            const [, response] = await Promise.all([
-                browserHelper.elementClickUsingEvaluate(dashboardSelectors.downloadBillSelector),
-                page.waitForResponse(response => response.url().includes(dashboardSelectors.billIsBeingDownloadedApiPath) && response.status() === 200)
-            ]);
-            debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill is being downloaded`);
-
-            await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedPDFInitialName]);
-            debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill downloaded`);
-            const json = await response.json();
-            const billDate = json.data.billDate;
-            debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill date: ${billDate}`);
-            const billFileName = `${company}_${accountNumber}_${billDate}.pdf`;
-            await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, dashboardSelectors.downloadedPDFInitialName);
-            debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill ${billFileName} saved`);
-            await randomSleepDuration(debug, 5, 6);
-            await browserHelper.closeAboutBlankPages();
-
-        } catch (e) {
-            debug(`[${loginDetails.online_access_username}]: Error scraping account`, e);
+            await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, e)
         }
-        debug(`[${loginDetails.online_access_username}]: Scrape account ${i + 1}/${accountsLength} from page ${index} | done`);
-    }
 
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
-    // go to select another account screen as final step
-    await goToAccountSelectionPageUntilItsProperlyDisplayed(page);
+    }
 }
 
 async function overrideSubmitFormPromise(loginButtonSelector) {
@@ -221,41 +157,91 @@ async function goToFplDashboard(page) {
     await randomSleepDuration(debug, 5, 10)
     debug(`[${loginDetails.online_access_username}]: goToFplDashboard done`);
 }
-
 async function enterAccountNumberAndClick(page, accountNumber) {
-    const searchBoxSelector = "input[name='smartSearchField']"
-    await page.type(searchBoxSelector, accountNumber.replace("-", ""));
-    await randomSleepDuration(debug, 3, 5)
-    const accountNumberLink = "a.account-number-link"
-    browserHelper.elementClickUsingEvaluate(accountNumberLink)
-    await randomSleepDuration(debug, 10,15)
+    const timestamp = Date.now().toString();
+    const TEMP_DOWNLOAD_DIR = path.join(browserHelper.__downloadPath, `temp_${timestamp}`);
+    const FINAL_DOWNLOAD_DIR = browserHelper.__downloadPath;
+  
+    debug(`[${loginDetails.online_access_username}]: Creating temp directory: ${TEMP_DOWNLOAD_DIR}`);
     
-    const viewBillSelector = ".q-btn.q-btn-item.non-selectable.no-outline.q-btn--outline.q-btn--rectangle.text-primary.q-btn--actionable.q-focusable.q-hoverable.nee-fpl-btn-lg.u-mb-md"
-    browserHelper.elementClickUsingEvaluate(viewBillSelector)
-    await randomSleepDuration(debug, 10,15)
-    const downloadLinkSelector = ".downloadBill button"
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
+    // Ensure temp directory exists
+    await fs.mkdir(TEMP_DOWNLOAD_DIR, { recursive: true });
+    
+    // Verify directory was created
+    const tempDirExists = await fs.access(TEMP_DOWNLOAD_DIR).then(() => true).catch(() => false);
+    debug(`[${loginDetails.online_access_username}]: Temp directory exists: ${tempDirExists}`);
+  
+    // Configure page to use temp directory for downloads
+    await page._client().send('Page.setDownloadBehavior', {
+      behavior: 'allow',
+      downloadPath: TEMP_DOWNLOAD_DIR,
+    });
+  
+    const searchBoxSelector = "input[name='smartSearchField']";
+    await page.type(searchBoxSelector, accountNumber.replace("-", ""));
+    await randomSleepDuration(debug, 3, 5);
+  
+    const accountNumberLink = "a.account-number-link";
+    await browserHelper.elementClickUsingEvaluate(accountNumberLink);
+    await randomSleepDuration(debug, 10, 15);
+  
+    const viewBillSelector = ".q-btn.q-btn-item.non-selectable.no-outline.q-btn--outline.q-btn--rectangle.text-primary.q-btn--actionable.q-focusable.q-hoverable.nee-fpl-btn-lg.u-mb-md";
+    await browserHelper.elementClickUsingEvaluate(viewBillSelector);
+    await randomSleepDuration(debug, 10, 15);
+  
+    const downloadLinkSelector = ".downloadBill button";
 
-    const [, response] = await Promise.all([
-        browserHelper.elementClickUsingEvaluate(downloadLinkSelector),
-        page.waitForResponse(response => response.url().includes(dashboardSelectors.billIsBeingDownloadedApiPath) && response.status() === 200)
+    const [clickResult, response] = await Promise.all([
+      browserHelper.elementClickUsingEvaluate(downloadLinkSelector),
+      page.waitForResponse(response => 
+        response.url().includes(dashboardSelectors.billIsBeingDownloadedApiPath) && 
+        response.status() === 200
+      ),
     ]);
+  
     debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill is being downloaded`);
-
-    await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedPDFInitialName]);
-    debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill downloaded`);
+  
+    const downloadedFile = await waitForDownloadedFile(TEMP_DOWNLOAD_DIR, '.pdf');
+    debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill downloaded: ${downloadedFile}`);
+  
     const json = await response.json();
     const billDate = json.data.billDate;
     debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill date: ${billDate}`);
+  
     const billFileName = `${company}_${accountNumber}_${billDate}.pdf`;
-    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, dashboardSelectors.downloadedPDFInitialName);
+    const finalFilePath = path.join(FINAL_DOWNLOAD_DIR, billFileName);
+    
+    await fs.rename(downloadedFile, finalFilePath);
     debug(`[${loginDetails.online_access_username}]: Account ${accountNumber} | bill ${billFileName} saved`);
+  
+    await randomSleepDuration(debug, 2,5)
 
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, company);
     await browserHelper.closeAboutBlankPages();
-
-
-}
+  }
+  
+  async function waitForDownloadedFile(directory, extension) {
+    console.log("Starting waitForDownloadedFile")
+    const timeout = 180000;
+    const startTime = Date.now();
+  
+    while (Date.now() - startTime < timeout) {
+      const files = await fs.readdir(directory);
+      const downloadedFile = files.find(file => file.endsWith(extension));
+      if (downloadedFile) {
+        const filePath = path.join(directory, downloadedFile);
+        try {
+          await fs.access(filePath);
+          console.log("Found file in waitForDownloadedFile")
+          return filePath;
+        } catch (e) {
+          await randomSleepDuration(debug, 1, 2);
+          continue;
+        }
+      }
+      await randomSleepDuration(debug, 1, 2);
+    }
+    throw new Error(`No ${extension} file downloaded in ${directory} after ${timeout}ms`);
+  }
 
 async function reloadUntilPageProperlyDisplayed(page, selector) {
     let maxRetries = 5;

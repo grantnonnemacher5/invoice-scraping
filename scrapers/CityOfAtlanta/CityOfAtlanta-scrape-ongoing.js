@@ -85,7 +85,7 @@ async function scrapeGlobalAccount(page, loginDetails, acctNums) {
     debug(`[${loginDetails.online_access_username}]: accounts`, accounts.length, JSON.stringify(accounts));
 
     for (let i = 0; i < accounts.length; i++) {
-
+        if (!acctNums.some(acctNum => acctNum.includes(`${accounts[i].accountNumber}`))) continue
         debug(`[${loginDetails.online_access_username}]: START scraping account ${i + 1} of ${accounts.length} | ${accounts[i].accountNumber}`);
 
         const account = accounts[i];

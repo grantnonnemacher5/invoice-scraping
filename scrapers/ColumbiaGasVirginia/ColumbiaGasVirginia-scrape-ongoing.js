@@ -33,8 +33,8 @@ let loginDetails = {
     cookiesAcceptSelector: "#tracking-consent-dialog-accept",
     loginButtonSelector: 'input[value="Sign In"]',
     loginSuccessSelector: '.box--balance-details',
-    badCredentialsSelector: ".alert.alert--error",
-    invalidFormDataEntered: ".alert.alert--error",
+    badCredentialsSelector: "",
+    invalidFormDataEntered: "",
     online_access_username: '$$____________$$',
     online_access_password: '$$____________$$',
 

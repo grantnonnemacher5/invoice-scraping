@@ -22,6 +22,7 @@ const customPuppeteerLaunchOptions = {
     __requireStealth: true,
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
+    // headless: false
 }
 
 let loginDetails = {
@@ -31,8 +32,8 @@ let loginDetails = {
     cookiesAcceptSelector: "#tracking-consent-dialog-accept",
     loginButtonSelector: 'input[value="Sign In"]',
     loginSuccessSelector: '.box--balance-details',
-    badCredentialsSelector: ".alert.alert--error",
-    invalidFormDataEntered: ".alert.alert--error",
+    badCredentialsSelector: "",
+    invalidFormDataEntered: "",
     online_access_username: '$$____________$$',
     online_access_password: '$$____________$$',
 
@@ -108,55 +109,61 @@ async function scrapeGlobalAccount(page, account) {
 }
 
 async function scrapeAccount(page, account) {
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
-    debug(`[${account.name}]: Opening account page...`);
-    await page.goto(dashboardSelectors.accountUrlPattern.replace('____ACCOUNT_NUMBER____', account.name), {waitUntil: 'networkidle0'});
-    await randomSleepDuration(debug);
+    try {
 
-    debug(`[${account.name}]: Clicking on bills and payments history...`);
-    await browserHelper.elementClickUsingEvaluate(dashboardSelectors.billsAndPaymentsHistorySelector, {waitUntil: 'networkidle0'});
-    await randomSleepDuration(debug);
+    
+        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
+        debug(`[${account.name}]: Opening account page...`);
+        await page.goto(dashboardSelectors.accountUrlPattern.replace('____ACCOUNT_NUMBER____', account.name), {waitUntil: 'networkidle0'});
+        await randomSleepDuration(debug);
 
-    debug(`[${account.name}]: Scraping the most recent bill...`);
-    // locate the most recent bill anchor
-    const latestBillAnchor = await page.$(dashboardSelectors.latestBillDownloadLink);
-    if (!latestBillAnchor) {
-        debug(`[${account.name}]: No invoice found for account!`);
-        return;
+        debug(`[${account.name}]: Clicking on bills and payments history...`);
+        await browserHelper.elementClickUsingEvaluate(dashboardSelectors.billsAndPaymentsHistorySelector, {waitUntil: 'networkidle0'});
+        await randomSleepDuration(debug);
+
+        debug(`[${account.name}]: Scraping the most recent bill...`);
+        // locate the most recent bill anchor
+        const latestBillAnchor = await page.$(dashboardSelectors.latestBillDownloadLink);
+        if (!latestBillAnchor) {
+            debug(`[${account.name}]: No invoice found for account!`);
+            return;
+        }
+
+        debug(`[${account.name}]: Removing target attribute from invoice link...`);
+        await latestBillAnchor.evaluate(element => {
+            element.removeAttribute('target');
+        });
+
+        let invoiceFileNameFromServer = null;
+        // parse the bill date from its link
+        const billHref = await page.evaluate(anchor => anchor.getAttribute('href'), latestBillAnchor);
+        const invoiceDate = billHref.split('/').pop().replace(/-/g, '');
+
+        // click on download link and intercept it
+        await browserHelper.elementClickUsingEvaluate(dashboardSelectors.latestBillDownloadLink);
+        const response = await page.waitForResponse(response => response.url().includes(billHref));
+        const contentDispositionHeader = response.headers()['content-disposition'];
+        if (contentDispositionHeader) {
+            invoiceFileNameFromServer = contentDispositionHeader.split('filename=')[1]?.replace(/"/g, '');
+        }
+        if (!invoiceFileNameFromServer) {
+            debug(`[${account.name}]: could not parse the invoice's file name!`);
+            return;
+        }
+
+        const accountNumber = account.name;
+        // there's no unique information about the Invoice number, so we simply use the account name and the invoice's date as the pdf file name
+        const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
+        debug(`[${account.name}]: INFO | billFileName, ${targetBillFileName} | invoiceFileNameFromServer ${invoiceFileNameFromServer}`);
+        debug(`[${account.name}]: ${targetBillFileName} Download started`);
+
+        await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, invoiceFileNameFromServer]);
+        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
+        await deleteFileIfExists(path.join(browserHelper.__downloadPath, invoiceFileNameFromServer));
+        debug(`[${account.name}]: ${targetBillFileName} Download finished.`);
+    } catch(e) {
+        debug(`ERROR scraing ${account.name}: `, e)
     }
-
-    debug(`[${account.name}]: Removing target attribute from invoice link...`);
-    await latestBillAnchor.evaluate(element => {
-        element.removeAttribute('target');
-    });
-
-    let invoiceFileNameFromServer = null;
-    // parse the bill date from its link
-    const billHref = await page.evaluate(anchor => anchor.getAttribute('href'), latestBillAnchor);
-    const invoiceDate = billHref.split('/').pop().replace(/-/g, '');
-
-    // click on download link and intercept it
-    await browserHelper.elementClickUsingEvaluate(dashboardSelectors.latestBillDownloadLink);
-    const response = await page.waitForResponse(response => response.url().includes(billHref));
-    const contentDispositionHeader = response.headers()['content-disposition'];
-    if (contentDispositionHeader) {
-        invoiceFileNameFromServer = contentDispositionHeader.split('filename=')[1]?.replace(/"/g, '');
-    }
-    if (!invoiceFileNameFromServer) {
-        debug(`[${account.name}]: could not parse the invoice's file name!`);
-        return;
-    }
-
-    const accountNumber = account.name;
-    // there's no unique information about the Invoice number, so we simply use the account name and the invoice's date as the pdf file name
-    const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
-    debug(`[${account.name}]: INFO | billFileName, ${targetBillFileName} | invoiceFileNameFromServer ${invoiceFileNameFromServer}`);
-    debug(`[${account.name}]: ${targetBillFileName} Download started`);
-
-    await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, invoiceFileNameFromServer]);
-    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
-    await deleteFileIfExists(path.join(browserHelper.__downloadPath, invoiceFileNameFromServer));
-    debug(`[${account.name}]: ${targetBillFileName} Download finished.`);
     await randomSleepDuration(debug);
 }
 

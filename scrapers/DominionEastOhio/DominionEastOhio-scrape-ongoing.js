@@ -21,6 +21,7 @@ const vendor = getCompanyNameFromFile(__filename);
 const customPuppeteerLaunchOptions = {
     __debug: debug,
     __clickUsingEvaluate: true,
+    __requiresStealth: true,
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
     scraperId: 13,
@@ -33,10 +34,11 @@ let loginDetails = {
     passwordSelector: "input[name='PASSWORD']",
     loginButtonSelector: 'button#btnSubmit',
     loginSuccessSelector: 'a[href*="/signout"]',
-    securityQuestionSelector: "#securityQuestion #answer",
+    // securityQuestionSelector: "#securityQuestion,#answer",
     badCredentialsSelector: "#errorDiv p:nth-child(2), div.row.errorMessage p",
     online_access_username: '$$____________$$',
     online_access_password: '$$____________$$',
+    // online_access_security_question_answer: "Olive",
 
 };
 const dashboardSelectors = {
@@ -96,9 +98,9 @@ async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
     browserHelper.__screenshotDir = await ensureFolderExists(vendor, "logs")
     await ensureFolderExists(vendor)
-    const {uniqueAccounts, acctNums} = await getAccounts(38, {EXCLUDED_USERNAMES});
+    const {uniqueAccounts, acctNums} = await getAccounts(38, {EXCLUDED_USERNAMES, dateThreshold: 28});
 
-    for (let account of uniqueAccounts) {
+    for (let account of uniqueAccounts ) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
         debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
@@ -118,7 +120,7 @@ async function main() {
         await browserHelper.closeCurrentContext();
         debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
         debug("Doing long sleep... Starting at", new Date().toLocaleString())
-        await sleep(900000)
+        // await sleep(900000)
         // await sleep(5000)
     }
 
@@ -129,6 +131,8 @@ async function main() {
 async function scrapeGlobalAccount(page, account) {
 
     // get list of accounts from the dropdown list
+
+    await randomSleepDuration(debug)
     const accounts = await getAccountsListFromSelectDiv(page);
     debug(`[${account.online_access_username}]: found ${accounts.length} accounts `, JSON.stringify(accounts));
 
@@ -150,17 +154,46 @@ async function scrapeGlobalAccount(page, account) {
 }
 
 async function getAccountsListFromSelectDiv(page) {
-    return await page.evaluate((selectSelector) => {
-        const select = document.querySelector(selectSelector);
-        if (!select) {
-            return [];
-        }
-        const options = Array.from(select.options);
-        return options.map(option => ({
-            value: option.value,
-            name: option.textContent.trim()
-        }));
-    }, dashboardSelectors.accountsListSelector);
+    const selector = dashboardSelectors.accountsListSelector; // Assumes '#ddlAccountDropdownList'
+
+    try {
+        // Wait for the select element to be visible
+        await page.waitForSelector(selector, { visible: true, timeout: 15000 });
+        debug(`Found <select> element: ${selector}`);
+
+        // Wait for options to be populated (handles dynamic loading)
+        await page.waitForFunction(
+            (sel) => {
+                const select = document.querySelector(sel);
+                return select && select.options && select.options.length > 0;
+            },
+            { timeout: 15000 },
+            selector
+        );
+        debug(`Options populated in <select>`);
+
+        // Log raw HTML for debugging
+        const selectHtml = await page.$eval(selector, el => el.outerHTML);
+        debug(`<select> HTML: ${selectHtml}`);
+
+        // Extract options
+        const accounts = await page.evaluate((sel) => {
+            const select = document.querySelector(sel);
+            const options = Array.from(select.options);
+            return options
+                .filter(option => option.value && option.textContent.trim()) // Exclude invalid options
+                .map(option => ({
+                    value: option.value,
+                    name: option.textContent.trim()
+                }));
+        }, selector);
+
+        debug(`Extracted ${accounts.length} valid accounts: ${JSON.stringify(accounts)}`);
+        return accounts;
+    } catch (error) {
+        debug(`Error retrieving accounts: ${error.message}`);
+        return [];
+    }
 }
 
 async function scrapeAccount(page, account) {

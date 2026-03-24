@@ -1,5 +1,5 @@
 require("dotenv").config()
-const debug = require('debug')('ep-scraper:columbiagasohio');
+const debug = require('debug')('ep-scraper:symmetry');
 const browserHelperClass = require("../../helpers/browserHelper");
 const {deleteFilesWithoutPrefix} = require("../../helpers/scraperHelpers")
 const path = require('path');
@@ -57,7 +57,7 @@ async function main() {
 
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(763, {dateThreshold: 1});
+    const {uniqueAccounts} = await getAccounts(763, {dateThreshold: 30});
     for (let account of uniqueAccounts) { // todo - filter out ldcaviator accounts
         const baseError = {
             utility_company_scraper_id: 31, // no saved scraper
@@ -95,19 +95,36 @@ async function scrapeGlobalAccount(page, account) {
 
     // for each customer option
     // for each billing group
-
-    const customerOptions = await page.$$eval(`${dashboardSelectors.customerSelector} option`, options => 
-      options.map(option => option.value)
+    const customerOptions = await page.$$eval(`${dashboardSelectors.customerSelector} option`, options =>
+      options.map(option => ({
+        value: option.value,
+        text: option.textContent.trim()
+      }))
     );
-    const customerOptionsTexts = await page.$$eval(`${dashboardSelectors.customerSelector} option`, options => 
-      options.map(option => option.textContent)
-    );
+  
+    // Log customer options for debugging
+    console.log('Customer Options:', customerOptions.map(opt => opt.text));
 
-    console.log(customerOptionsTexts)
+    
+    const activeLocatingInstructions = await db("utility_accounts as ua")
+      .where({utility_company_id: 763, status: "Active"})
+      .whereIn('acct_num', account.acct_nums)
+      .pluck("locating_instructions")
+    
+      console.log(activeLocatingInstructions)
 
-    for (const customerOptionValue of customerOptions) {
+    const customerOptionsToScrape = customerOptions.filter(opt =>
+      activeLocatingInstructions.some(instruction =>
+        instruction.replace(/[^\w]/ig, "").toLowerCase().includes(opt.text.replace(/[^\w]/ig, "").toLowerCase())
+      )
+    )
+
+    console.log("About to scrape for these customers:", customerOptionsToScrape)
+    
+    for (const customerOption of customerOptionsToScrape) {
+      debug(`Selecting customer option: ${customerOption.text} (value: ${customerOption.value})`);
       // Select the customer option by its value
-      await page.select(dashboardSelectors.customerSelector, customerOptionValue);
+      await page.select(dashboardSelectors.customerSelector, customerOption.value);
       await randomSleepDuration(debug);
 
       // Get options for billing group selector after selecting a customer
@@ -123,7 +140,7 @@ async function scrapeGlobalAccount(page, account) {
         // Select the billing group option by its value
         await page.select(dashboardSelectors.billingGroupSelector, billingGroupOptionValue);
         await randomSleepDuration(debug);
-        await scrapeAccount(page, {name: customerOptionValue});
+        await scrapeAccount(page, {name: customerOption.value, acct_nums: account.acct_nums, billingGroupOptionValue});
       }
     }
 
@@ -135,7 +152,7 @@ async function scrapeAccount(page, account) {
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     debug(`[Downloading latest bill....`);
 
-    await randomSleepDuration(debug);
+    await randomSleepDuration(debug, 10,15);
 
     const invoiceLinkElement = await page.$(dashboardSelectors.invoiceLinkSelector);
 
@@ -163,17 +180,34 @@ async function scrapeAccount(page, account) {
     // parse the bill date from its link
 
     // TODO: get invoice date - in cell 'td[data-label="INVOICE DATE"]' - first truthy value
-    const selectedOptionValue = await page.evaluate((selector) => {
-      const selectedOption = document.querySelector(selector);
-      return selectedOption ? selectedOption.textContent : null;
-    }, dashboardSelectors.billingGroupSelector);
-    const accountNumber = selectedOptionValue ? selectedOptionValue.split(":")[0].trim().replace(/all/i, "") : "NoAcctNum"
+    const accountNumber = await page.evaluate(() => {
+      // Use vanilla JavaScript to select the element
+      console.log("Getting account number")
+      const selectElement = document.querySelector('select[name="Billing Group"]');
+      if (!selectElement) {
+        throw new Error('Select element with name="Billing Group" not found');
+      }
+      // Get the text of the currently selected option
+      const selectedOption = selectElement.options[selectElement.selectedIndex];
+      if (!selectedOption) {
+        throw new Error('No option selected in Billing Group');
+      }
+      const selectedText = selectedOption.textContent.trim();
+      // Extract the 5-digit number after the dash
+      console.log("selectedText", selectedText)
+      const match = selectedText.match(/-\s*(\d+)$/);
+      return match ? match[1] : null;
+    });
+    // const accountNumber = selectedOptionValue ? selectedOptionValue.split(":")[0].trim().replace(/all/i, "") : "NoAcctNum"
 
     debug("accountNumber",accountNumber)
 
     const foundAccountInEp = await db("utility_accounts as ua").where({utility_company_id: 763}).where("locating_instructions", "LIKE", `%${accountNumber}%`).first();
 
-    if (!foundAccountInEp) return
+    // if (!foundAccountInEp) {
+    //   console.log("This account doesn't seem to be tracked or due in EP:", accountNumber)
+    //   return
+    // }
     
     const invoiceDate = await page.$eval(dashboardSelectors.invoiceDateSelector, el => el.getAttribute('data-cell-value').trim().replace(/\-/ig, ""));
     debug("invoiceDate",invoiceDate)
@@ -182,13 +216,14 @@ async function scrapeAccount(page, account) {
 
     await invoiceLinkElement.click()
 
-    await randomSleepDuration(debug, 10,21)
+    await randomSleepDuration(debug, 30,40)
 
     const files = await fs.readdir('pdfs/SymmetryEnergySolutions/');
     const downloadRegex = /^[^-]*(?<!\d)-[^_]*_.*\.pdf$/;
-    const pdfFile = files.find(file => downloadRegex.test(file));
+    let pdfFile = files.find(file => downloadRegex.test(file));
     const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
     console.log("pdfFile", pdfFile)
+    console.log("invoiceFileNameFromServer", invoiceFileNameFromServer)
     console.log("targetBillFileName", targetBillFileName)
     
     // there's no unique information about the Invoice number, so we simply use the account name and the invoice's date as the pdf file name
@@ -196,8 +231,8 @@ async function scrapeAccount(page, account) {
     debug(`[${account.name}]: ${targetBillFileName} Download started`);
 
     await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, pdfFile]);
+    pdfFile = pdfFile || files.find(file => downloadRegex.test(file));
     await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, pdfFile);
-    await deleteFileIfExists(path.join(browserHelper.__downloadPath, pdfFile));
     await buildAccountFilesFromMasterAccount(targetBillFileName)
     debug(`[${account.name}]: ${targetBillFileName} Download finished.`);
     await randomSleepDuration(debug);

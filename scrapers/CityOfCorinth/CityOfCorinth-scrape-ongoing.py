@@ -51,8 +51,10 @@ def run(playwright, user, passw):
         # Navigate to the login page
         page.goto('https://www.municipalonlinepayments.com/corinthtx/utilities', timeout=60000)
         time.sleep(10)
-        page.wait_for_selector("#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(5) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span", timeout=10000)
-        page.click('#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(5) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span')
+        page.wait_for_selector('forge-button[onclick="onSignInClicked()"]')
+        page.click('forge-button[onclick="onSignInClicked()"]')
+        # page.wait_for_selector("#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(5) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span", timeout=10000)
+        # page.click('#forge_layout_body > forge-scaffold > div:nth-child(4) > forge-scaffold > div.UB-Landing-Page > div > div.flex-row.flex-wrap.forge_layout_flex_row > div > forge-landing-page-layout > div:nth-child(5) > forge-card > forge-scaffold > div.login-button-container > forge-button > button > span')
         time.sleep(8)
 
         # Fill in the username and password, and log in
@@ -69,15 +71,17 @@ def run(playwright, user, passw):
         account_details = []
         for account in accounts:
             # Extracting account number
-            account_number = account.query_selector(".forge-typography--subtitle1-secondary").inner_text()
+            account_number = account.query_selector(".forge-typography--heading2").inner_text()
 
             # Extracting the link for 'View bill'
-            view_bill_link = account.query_selector("button[onclick*='viewbill']").get_attribute("onclick")
-
+            view_bill_link = account.query_selector("a[href*='/corinthtx/utilities/accounts/viewbill/']")
+            print(view_bill_link)
             # Extracting the URL from the 'onclick' attribute
-            link_start = view_bill_link.find("'") + 1
-            link_end = view_bill_link.find("'", link_start)
-            view_bill_url = view_bill_link[link_start:link_end]
+            # link_start = view_bill_link.find("'") + 1
+            # link_end = view_bill_link.find("'", link_start)
+            # view_bill_url = view_bill_link[link_start:link_end]
+            view_bill_url = view_bill_link.get_attribute('href')
+            print(view_bill_url)
 
             account_details.append({"account_number": account_number, "view_bill_url": view_bill_url})
 

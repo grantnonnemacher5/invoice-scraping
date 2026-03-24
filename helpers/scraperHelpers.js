@@ -5,6 +5,60 @@ const db = require("../data/dw-config")
 const debug = require('debug')('ep-scraper:scraperHelpers');
 const {arrayUniq} = require("./arrayHelpers");
 
+async function waitForFileToStabilize(downloadPath, fileRegex, options = {}) {
+    const {
+        timeoutMs = 30000,
+        checkIntervalMs = 400,
+        stabilityThresholdMs = 1500,   // very safe for PDFs
+    } = options;
+
+    const deadline = Date.now() + timeoutMs;
+    let lastSize = null;
+    let lastSizeChangeTime = null;
+    let matchedFile = null;
+
+    while (Date.now() < deadline) {
+        const files = await fsPromise.readdir(downloadPath);
+        matchedFile = files.find(f => fileRegex.test(f));
+
+        if (matchedFile) {
+            const fullPath = path.join(downloadPath, matchedFile);
+            const stats = await fsPromise.stat(fullPath);
+            
+            // Ignore obviously incomplete files (Chrome temporary files)
+            if (matchedFile.endsWith('.crdownload') || matchedFile.endsWith('.tmp')) {
+                lastSize = null;
+                await new Promise(r => setTimeout(r, checkIntervalMs));
+                continue;
+            }
+
+            if (stats.size === 0) {
+                // File exists but is empty → still being written or failed
+                lastSize = null;
+                await new Promise(r => setTimeout(r, checkIntervalMs));
+                continue;
+            }
+
+            if (lastSize !== null && stats.size === lastSize) {
+                // Size unchanged
+                if (!lastSizeChangeTime) lastSizeChangeTime = Date.now();
+                if (Date.now() - lastSizeChangeTime >= stabilityThresholdMs) {
+                    debug(`File stabilized: ${matchedFile} (${stats.size} bytes)`);
+                    return matchedFile;   // SUCCESS
+                }
+            } else {
+                // Size changed → reset timer
+                lastSize = stats.size;
+                lastSizeChangeTime = Date.now();
+            }
+        }
+
+        await new Promise(r => setTimeout(r, checkIntervalMs));
+    }
+
+    throw new Error(`Download timeout or never stabilized. Last file: ${matchedFile}`);
+}
+
 function sleep(ms) {
     return new Promise((resolve) => {
         setTimeout(resolve, ms);
@@ -51,6 +105,9 @@ function getAppRootDir() {
 }
 
 async function renameFile(directory, oldName, newName) {
+    console.log('directory:', directory);
+    console.log('oldName:', oldName);
+    console.log('newName:', newName);
     await fsPromise.rename(path.join(directory, oldName), path.join(directory, newName));
 }
 
@@ -119,7 +176,7 @@ async function deleteNonDirectoryFiles(directoryPath) {
         const entries = await fsPromise.readdir(directoryPath, { withFileTypes: true });
         for (const entry of entries) {
             if (!entry.isDirectory()) {
-                // await fsPromise.unlink(path.join(directoryPath, entry.name));
+                await fsPromise.unlink(path.join(directoryPath, entry.name));
                 console.log(`${entry.name} was deleted successfully`);
             }
         }
@@ -142,30 +199,59 @@ async function getFileNameMatchingRegex(directoryPath, regex) {
 async function getAccounts(filter, options={}) {
     if (typeof filter === 'number') {
         filter = { utility_company_id: filter };
+    } else if (filter == "all") {
+
     }
     const {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES, filterCb} = options;
-    let accounts = await db("utility_account_meters as uam")
-        .join("utility_accounts as ua", "uam.utility_account_id", "ua.id")
+    let accounts; 
+    if (options == 'all') {
+        accounts = await db("utility_accounts as ua")
         .where("delivery_method", "LIKE", "%online%")
         .whereIn("ua.status", ["Active"])
+        .andWhere(filter)
+        .orderBy("latest_invoice_date")
+        .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date", "utility_company_id")
+    } else {
+        accounts = await db("utility_account_meters as uam")
+        .join("utility_accounts as ua", "uam.utility_account_id", "ua.id")
+        .where("delivery_method", "LIKE", "%online%")
+        .whereIn("ua.status", ["Active", "Static"])
         .whereIn("uam.status", ["Active"])
         .andWhere(filter)
         .andWhere("uam.billing_status", "!=", "Login Issue")
         .andWhere("uam.billing_status", "!=", "Account Update")
+        .andWhere("ua.invoice_requires_manual_processing", "=", "FALSE")
         .orderBy("latest_invoice_date")
         .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date", "utility_company_id")
+    }
+    
 
     
     console.log("accounts before date filter:", accounts.length, accounts)
     const today = new Date(); // Current date and time
     const thresholdDate = new Date(today.setDate(today.getDate() - (options.dateThreshold || 24)));
-    accounts = accounts.filter( a => !a.latest_invoice_date || (new Date(a.latest_invoice_date) < thresholdDate) )
+    if (options != "all") {
+        accounts = accounts.filter( a => !a.latest_invoice_date || (new Date(a.latest_invoice_date) < thresholdDate) )
+    }
     console.log("accounts after date filter:", accounts.length, accounts)
 
     for (let account of accounts) {
+        console.log("Finding acct nums for", account)
         const {online_access_username} = account
-        account.acct_nums = await db("utility_accounts").where({status: "Active", online_access_username}).where("utility_company_id", "=", account.utility_company_id).andWhere("latest_invoice_date", "<", thresholdDate).pluck("acct_num")
+        console.log(db("utility_accounts")
+        .where({status: "Active", online_access_username})
+        .where("utility_company_id", "=", account.utility_company_id)
+        .andWhere("latest_invoice_date", "<", thresholdDate)
+        .andWhere("invoice_requires_manual_processing", "!=", "TRUE")
+        .pluck("acct_num").toSQL())
+        account.acct_nums = await db("utility_accounts")
+            .where({status: "Active", online_access_username})
+            .andWhere("utility_company_id", "=", account.utility_company_id)
+            .andWhere("latest_invoice_date", "<", thresholdDate)
+            .pluck("acct_num")
+        console.log("Found acct nums:", account.acct_nums)
     }
+    
 
     const acctNums = accounts
             .filter( a => !(EXCLUDED_WEBSITES || []).includes(a.online_access_url))
@@ -210,5 +296,6 @@ module.exports = {
     getFileNameMatchingRegex,
     filesExist,
     askQuestion,
-    deleteNonDirectoryFiles
+    deleteNonDirectoryFiles,
+    waitForFileToStabilize
 }

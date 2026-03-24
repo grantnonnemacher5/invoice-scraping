@@ -14,12 +14,14 @@ const vendor = getCompanyNameFromFile(__filename);
 
 const customPuppeteerLaunchOptions = {
     args: [ '--start-maximized'],
-    scraperId: 17 //TODO update this
+    scraperId: 17, //TODO update this,
+    // headless: false
 }
 
 let loginDetails = {
     initialUrl: 'http://www.wascoelectric.com',
-    goToLoginPageAnchor: '.header-container a.button-login',
+    goToLoginPageAnchor: 'a[href*="Login"]',
+    wascoLoginUrl: "https://online.mypcsportal.com/online/wsonline/Login/tabid/2180/Default.aspx?returnurl=%2fonline%2fwsonline%2fHome.aspx",
     usernameSelector: '[id*="Login_DNN_txtUsername"]',
     passwordSelector: '[id*="Login_DNN_txtPasswor"]',
     loginButtonSelector: '.LoginPanel a[title="Login"]',
@@ -72,11 +74,12 @@ async function main() {
 async function goToLoginPage() {
     const page = await browserHelper.getPage();
     await page.setViewport({width: 1920, height: 1080, deviceScaleFactor: 2});
-    await page.goto(loginDetails.initialUrl);
-    await page.waitForSelector(loginDetails.goToLoginPageAnchor);
-    await page.click(loginDetails.goToLoginPageAnchor);
-    await page.waitForSelector(loginDetails.usernameSelector);
-    loginDetails.loginUrl = page.url();
+    await page.goto(loginDetails.wascoLoginUrl);
+    // await page.goto(loginDetails.initialUrl);
+    // await page.waitForSelector(loginDetails.goToLoginPageAnchor);
+    // await page.click(loginDetails.goToLoginPageAnchor);
+    // await page.waitForSelector(loginDetails.usernameSelector);
+    loginDetails.loginUrl = loginDetails.wascoLoginUrl || page.url();
 }
 
 async function scrapeGlobalAccount(page, account) {
@@ -90,7 +93,7 @@ async function scrapeGlobalAccount(page, account) {
     await page.waitForSelector(dashboardSelectors.accountSelectedLabel);
 
     let accounts = await getAccountsListFromSelectDiv(page, account);
-    accounts = accounts.filter(acctNum => account.acct_nums.includes(acctNum))
+    // accounts = accounts.filter(acctNum => account.acct_nums.includes(acctNum))
     debug(`[${loginDetails.online_access_username}] Found ${accounts.length} accounts:`, JSON.stringify(accounts));
 
     for (let i = 0; i < accounts.length; i++) {

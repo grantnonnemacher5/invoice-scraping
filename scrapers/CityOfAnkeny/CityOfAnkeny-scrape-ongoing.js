@@ -4,27 +4,39 @@ const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
 const browserHelperClass = require("../../helpers/browserHelper");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
+const axios = require("axios");
+const fs = require("fs").promises;
+const path = require("path");
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName,
     deleteFilesWithoutPrefix,
-    getAccounts
+    getAccounts,
+    sleep,
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
+
+// InvoiceCloud uses reCAPTCHA Enterprise (NOT standard v3).
+// There are two sitekeys:
+//   v3 enterprise (invisible, score-based): used to generate the token that's actually sent
+//   v2 checkbox (shown as challenge widget):  used only as a human gate — the token it returns is IGNORED by IC JS
+// The IC JS reads hdnReCAPTCHAToken (the enterprise token) and submits that.
+// So we solve Enterprise v3 via 2captcha and inject directly — no checkbox solving needed.
+const IC_ENTERPRISE_SITEKEY = '6LfLYE8bAAAAAHVJgSssNUG1wmbGVGdzFk6iF-a1';
 
 const customPuppeteerLaunchOptions = {
     __debug: debug,
     __clickUsingEvaluate: true,
     __downloadPath: null,
     __enablePageDebugging: false,
-    __requiresRecaptchaSolver: true,
-    defaultNavigationTimeout: 60 * 1000,
-    defaultTimeout: 60 * 1000,
-    scraperId: 10
+    // NOTE: __requiresRecaptchaSolver intentionally removed — we handle Enterprise captcha manually
+    // because puppeteer-extra-plugin-recaptcha cannot handle Enterprise + dynamic actions reliably.
+    defaultNavigationTimeout: 90 * 1000,
+    defaultTimeout: 90 * 1000,
+    scraperId: 10,
+    headless: false
 }
 
 let loginDetails = {
@@ -41,11 +53,11 @@ let loginDetails = {
     online_access_username: '$$____________$$',
     online_access_password: '$$____________$$',
     loginUrl: '$$____________$$',
-
 };
+
 const dashboardSelectors = {
     firstInvoiceSelector: '.ic-table tbody tr',
-    viewBillSelector: 'a.item-first',
+    viewBillSelector: 'a.primary-action',
     invoiceInfoSpanSelector: '.description.atc_node'
 }
 
@@ -61,7 +73,7 @@ async function main() {
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
-        debug(`\n\n\n\n\n\n\ START: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
+        debug(`\n\nSTART: ===== ${vendor} | ${loginDetails.online_access_username} =====`);
         const baseError = {
             utility_company_scraper_id: 10,
             online_access_username: loginDetails.online_access_username,
@@ -69,19 +81,14 @@ async function main() {
         try {
             await goToLoadCustomerBillsPage();
             await randomSleepDuration(debug);
-            // here the form is loaded
             await browserHelper.logIn(loginDetails);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
-            if (err.message.includes("complete the checkbox challenge")) {
-                debug("Recaptcha error, skipping account: (", loginDetails.online_access_username, "). Please enable recaptcha solver!");
-            } else {
-                debug("Error scrapping account: (", loginDetails.online_access_username, ")", err);
-            }
+            debug("Error scraping account: (", loginDetails.online_access_username, ")", err);
         }
         await browserHelper.closeCurrentContext();
-        debug(`END: ===================================== ${vendor} | ${loginDetails.online_access_username} ======================================================`);
+        debug(`END: ===== ${vendor} | ${loginDetails.online_access_username} =====`);
     }
 
     await browserHelper.closeBrowser();
@@ -103,16 +110,13 @@ async function goToLoadCustomerBillsPage() {
 }
 
 async function scrapeGlobalAccount(page, account) {
-
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     await randomSleepDuration(debug);
-    // get the most recent invoice row
     const mostRecentInvoiceRow = await page.$(dashboardSelectors.firstInvoiceSelector);
     if (!mostRecentInvoiceRow) {
         debug("No invoices found for account: ", account.online_access_username);
         return;
     }
-    // grab the bill number and date from the hidden text inside the span
     const hiddenBillInfo = await mostRecentInvoiceRow.$eval(dashboardSelectors.invoiceInfoSpanSelector, el => el?.innerText);
     debug(`[${account.online_access_username}]: hiddenBillInfo: ${hiddenBillInfo}`);
     const invoiceRegex = /Invoice #:(.*?)(?=\\n)/;
@@ -123,39 +127,205 @@ async function scrapeGlobalAccount(page, account) {
         return;
     }
     debug(`[${account.online_access_username}]: invoiceNumber: ${invoiceNumber}`);
-    /*
-    * INFO: an invoice number is composed of UB-<accountNumber>-<invoiceDate (in MMDDYYYY format)>
-    */
     const invoiceDateOriginal = invoiceNumber.split("-").pop();
-    const invoiceDate = invoiceDateOriginal.replace(/(\d{2})(\d{2})(\d{4})/, "$3$1$2"); // grab the date from the invoice number and format it to YYYYMMDD
-
-    const fileName = invoiceNumber.replace(/^UB-/, '').replace(`-${invoiceDateOriginal}`, `_${invoiceDate}`); // remove the UB- suffix & replace the original date with the formatted one
-    debug(`[${account.online_access_username}]: invoiceNumber: ${invoiceNumber} (not used in file naming) | invoiceDate: ${invoiceDate}`);
+    const invoiceDate = invoiceDateOriginal.replace(/(\d{2})(\d{2})(\d{4})/, "$3$1$2");
+    const fileName = invoiceNumber.replace(/^UB-/, '').replace(`-${invoiceDateOriginal}`, `_${invoiceDate}`);
+    debug(`[${account.online_access_username}]: invoiceDate: ${invoiceDate}`);
     const billFileName = `${vendor}_${fileName}.pdf`;
-    const downloadedFileName = "document.pdf";
     try {
-        await browserHelper.elementClickUsingEvaluate(dashboardSelectors.viewBillSelector);
-        // will click the first invoice view button
-        debug(`[${account.online_access_username}]: Started downloading bill : ${billFileName}`);
-        await waitUntilFilesExist(browserHelper.__downloadPath, [downloadedFileName, billFileName]);
-        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, downloadedFileName);
-        debug(`[${account.online_access_username}]: Finished downloading bill : ${billFileName}`);
+        // The View link (a.primary-action) opens a modal with an embedded PDF preview —
+        // it does NOT trigger a browser download. The link href contains the direct pdf.aspx
+        // URL with a session-scoped LCT token. We fetch it inside the page context so the
+        // browser's session cookies are included automatically, then write the buffer to disk.
+        const pdfUrl = await page.$eval(dashboardSelectors.viewBillSelector, el => el.href);
+        debug(`[${account.online_access_username}]: Fetching PDF from ${pdfUrl.split('?')[0]}`);
+
+        const base64 = await page.evaluate(async (url) => {
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
+            const ab = await res.arrayBuffer();
+            const bytes = new Uint8Array(ab);
+            let binary = '';
+            const chunkSize = 8192;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+            }
+            return btoa(binary);
+        }, pdfUrl);
+
+        const buffer = Buffer.from(base64, 'base64');
+        if (!buffer || buffer.length < 1000) {
+            debug(`[${account.online_access_username}]: PDF buffer too small (${buffer?.length} bytes) — skipping`);
+            return;
+        }
+
+        const filePath = path.join(browserHelper.__downloadPath, billFileName);
+        await fs.writeFile(filePath, buffer);
+        debug(`[${account.online_access_username}]: Finished downloading bill: ${billFileName} (${buffer.length} bytes)`);
     } catch (err) {
-        debug(`[${account.online_access_username}]: Error downloading bill: `, err);
+        debug(`[${account.online_access_username}]: Error downloading bill:`, err);
     }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// reCAPTCHA Enterprise challenge handler
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Overrides browserHelper.submitFormPromise.
+ * Clicks the submit button, then checks if InvoiceCloud returned a captcha
+ * challenge (#cbxChallengeDiv visible). If so, solves it with 2captcha
+ * Enterprise before returning — so logIn()'s loginSuccessSelector wait finds
+ * the results page rather than timing out.
+ */
 async function overrideSubmitFormPromise(loginButtonSelector) {
-    if (this.__isRecaptchaSolverEnabled) {
-        this.__debug("Solving recaptcha...");
-        await this.page.solveRecaptchas();
-        this.__debug("Solving recaptcha... OK");
+    // Register navigation wait BEFORE clicking (Puppeteer requirement)
+    const navPromise = this.page.waitForNavigation({ waitUntil: 'networkidle0', timeout: 90000 });
+    await this.elementClickUsingEvaluate(loginButtonSelector);
+    await navPromise;
+
+    // Check whether InvoiceCloud returned the Enterprise captcha challenge page
+    const challenged = await isCaptchaChallengeVisible(this.page);
+    if (!challenged) {
+        this.__debug('[captcha] No challenge — proceeding normally');
+        return;
     }
-    const promises = [
-        this.page.waitForNavigation({waitUntil: 'networkidle0'}),
-        this.elementClickUsingEvaluate(loginButtonSelector)
-    ]
-    await Promise.all(promises);
+
+    this.__debug('[captcha] Enterprise challenge detected — solving via 2captcha...');
+    await solveEnterpriseChallenge(this.page, this.__debug);
+}
+
+/**
+ * Returns true if #cbxChallengeDiv is present and visible on the page.
+ */
+async function isCaptchaChallengeVisible(page) {
+    return page.evaluate(() => {
+        const div = document.querySelector('#cbxChallengeDiv');
+        if (!div) return false;
+        const s = window.getComputedStyle(div);
+        return s.display !== 'none' && s.visibility !== 'hidden';
+    });
+}
+
+/**
+ * Solves the InvoiceCloud Enterprise captcha challenge:
+ *  1. Extracts the dynamic action via onloadCallback interception
+ *  2. Submits to 2captcha Enterprise API, polls for token
+ *  3. Injects token into hdnReCAPTCHAToken
+ *  4. Calls cbxRECAPTCHASuccess('') — IC JS reads hdnReCAPTCHAToken and does PostBack
+ *  5. Waits for the results navigation
+ *
+ * Key insight from IC source (ic-client-recaptcha.js):
+ *   cbxRECAPTCHASuccess(token) ignores the v2 checkbox token entirely.
+ *   It reads hdnReCAPTCHAToken (the enterprise v3 token) and submits that.
+ *   So we only need to solve Enterprise v3 — no checkbox solving required.
+ */
+async function solveEnterpriseChallenge(page, log) {
+    // Step 1: intercept onloadCallback to extract the dynamic action
+    // The action format is: "portal[first8charsOfSessionId]_[timestamp]"
+    // It changes every page load so must be extracted live.
+    const capturedAction = await page.evaluate(() => {
+        return new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => reject(new Error('action capture timed out')), 8000);
+
+            // Intercept enterprise.execute before re-triggering onloadCallback
+            const origExecute = grecaptcha.enterprise.execute.bind(grecaptcha.enterprise);
+            grecaptcha.enterprise.execute = function(sitekey, opts) {
+                clearTimeout(timeout);
+                // Restore immediately so the real execute isn't permanently replaced
+                grecaptcha.enterprise.execute = origExecute;
+                resolve({ sitekey, action: opts && opts.action });
+                // Return a dummy resolved promise — the .then() in IC code will
+                // put '__intercepted__' into hdnReCAPTCHAToken, which we overwrite below
+                return Promise.resolve('__intercepted__');
+            };
+
+            // Stub render to prevent double-rendering the checkbox widget
+            const origRender = grecaptcha.enterprise.render;
+            grecaptcha.enterprise.render = function() { return 0; };
+            setTimeout(() => { grecaptcha.enterprise.render = origRender; }, 3000);
+
+            // Re-trigger the onload callback so execute() is called with the action
+            if (typeof onloadCallback === 'function') {
+                onloadCallback();
+            } else {
+                clearTimeout(timeout);
+                reject(new Error('onloadCallback not defined on page'));
+            }
+        });
+    });
+    log(`[captcha] Enterprise action: ${capturedAction.action}`);
+
+    // Step 2: get a high-quality token from 2captcha Enterprise
+    const pageUrl = page.url();
+    const token = await requestEnterpriseTokenFrom2Captcha(
+        capturedAction.sitekey,
+        capturedAction.action,
+        pageUrl,
+        log
+    );
+    log(`[captcha] 2captcha token received (length: ${token.length})`);
+
+    // Step 3: inject real token into hdnReCAPTCHAToken (overwrites the dummy)
+    // and trigger PostBack via cbxRECAPTCHASuccess — no checkbox click needed
+    const navPromise = page.waitForNavigation({ waitUntil: 'networkidle0', timeout: 120000 });
+    await page.evaluate((tok) => {
+        document.querySelector("input[id$='hdnReCAPTCHAToken']").value = tok;
+        cbxRECAPTCHASuccess('');  // IC JS reads hdnReCAPTCHAToken, ignores this arg
+    }, token);
+    await navPromise;
+
+    log('[captcha] Enterprise challenge resolved — navigation complete');
+}
+
+/**
+ * Calls the 2captcha API to solve reCAPTCHA Enterprise (v3 invisible).
+ * Polls every 5s for up to 2 minutes.
+ */
+async function requestEnterpriseTokenFrom2Captcha(sitekey, action, pageUrl, log) {
+    const apiKey = process.env.TWO_CAPTCHA_API_KEY;
+    if (!apiKey) throw new Error('TWO_CAPTCHA_API_KEY environment variable is not set');
+
+    // Submit
+    log(`[2captcha] Submitting Enterprise task: action="${action}"`);
+    const submitResp = await axios.get('https://2captcha.com/in.php', {
+        params: {
+            key: apiKey,
+            method: 'userrecaptcha',
+            version: 'v3',
+            enterprise: 1,
+            googlekey: sitekey,
+            pageurl: pageUrl,
+            action: action,
+            min_score: 0.7,
+            json: 1,
+        },
+        timeout: 30000,
+    });
+
+    if (submitResp.data.status !== 1) {
+        throw new Error(`2captcha submit error: ${submitResp.data.request}`);
+    }
+    const taskId = submitResp.data.request;
+    log(`[2captcha] Task submitted, ID: ${taskId}`);
+
+    // Poll
+    for (let attempt = 1; attempt <= 24; attempt++) {
+        await sleep(5000);
+        const pollResp = await axios.get('https://2captcha.com/res.php', {
+            params: { key: apiKey, action: 'get', id: taskId, json: 1 },
+            timeout: 15000,
+        });
+        if (pollResp.data.status === 1) {
+            log(`[2captcha] Solved after ~${attempt * 5}s`);
+            return pollResp.data.request;
+        }
+        if (pollResp.data.request !== 'CAPCHA_NOT_READY') {
+            throw new Error(`2captcha poll error: ${pollResp.data.request}`);
+        }
+        log(`[2captcha] Not ready yet (attempt ${attempt}/24)...`);
+    }
+    throw new Error('[2captcha] Timed out after 120s');
 }
 
 main()

@@ -2,33 +2,28 @@ require("dotenv").config()
 const fs = require('fs').promises;
 const db = require("../../data/dw-config")
 const {arrayUniq} = require("../../helpers/arrayHelpers")
-const {sleep} = require("../../helpers/scraperHelpers")
+const {sleep, randomSleepDuration} = require("../../helpers/scraperHelpers")
 const { DateTime } = require('luxon');
 const puppeteer = require('puppeteer');
 const {deleteFileIfExists, waitUntilFilesExist} = require("../../helpers/scraperHelpers")
+
 function isDateWithinLastDay(date) {
   const now = DateTime.now();
-
-  // Check if the date is within the last 24 hours
   return date > now.minus({ days: 1 });
 }
 
-
 async function main() {
-
     const browser = await puppeteer.launch({ 
         protocolTimeout: 300000,
         headless: false,
         defaultViewport: null,
         userDataDir: `${process.cwd()}\\chrome-data-dir`,
-        args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
-     }); // headless: false will show the browser UI
+        args: ['--profile=Default']
+    });
     const page = await browser.newPage();
 
-    // await sleep(1000000)
-
-    // Navigate to the login page
-
+    // Set a specific, realistic user-agent
+    await page.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36');
 
     const accounts = await db("utility_accounts")
                             .where("delivery_method", "LIKE", "%online%")
@@ -36,7 +31,7 @@ async function main() {
                             .andWhere({utility_company_id: 828})
                             .select("online_access_username", "online_access_password", "acct_num")
 
-    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username )
+    const uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password"]).filter(a => a.online_access_username)
     console.log(uniqueAccounts)
     
     const startUrl = "https://www.invoicecloud.com/dentontx"
@@ -47,15 +42,14 @@ async function main() {
       let {online_access_username, online_access_password} = account
       console.log("Starting to scrape login: ", online_access_username)
 
-
       await page.goto(startUrl);
-      await sleep(1000)
+      await randomSleepDuration(console.log, 2, 5)
       await page.click('#signMeIn'); 
       await page.waitForSelector('#ctl00_ctl00_cphBody_cphBodyLeft_txtEmailAddress', {timeout: 180000})
-      await sleep(1000)
+      await randomSleepDuration(console.log, 2, 5)
       await page.type('#ctl00_ctl00_cphBody_cphBodyLeft_txtEmailAddress', online_access_username); 
       await page.type('#ctl00_ctl00_cphBody_cphBodyLeft_txtPassword', online_access_password); 
-      await sleep(1000)
+      await randomSleepDuration(console.log, 2, 5)
       console.log("logging in")
       await Promise.all([
         await page.click('#ctl00_ctl00_cphBody_cphBodyLeft_btnLogin'),
@@ -64,51 +58,42 @@ async function main() {
       
       await page.click('a[href="CustomerGroupLedger.aspx?mode=open"]');
       console.log("Going to bill links")
-      await sleep(10000)
+      await randomSleepDuration(console.log, 5, 15)
       
       await page.waitForSelector('tr[role="row"]');
-
 
       browser.on("targetcreated", async(target) => {
         const newPage = await target.page()
         if (newPage) {
-          await sleep(3000)
+          await randomSleepDuration(console.log, 2, 4)
           await newPage.close()
         }
       })
 
-      // Get all the rows
-      const pageIndex = [null, 3,4,5,6,5,5,5,5,5]//,5,5,5,5,5,5,5,5,5,5,5,5,5,5,5]
+      const pageIndex = [null, 3,4,5,6,5,5,5,5,5]
       for (let i of pageIndex) {
         if (i) {
           await page.click(`.paginate_button[data-dt-idx="${i}"]`)
-          sleep(1000)
+          await randomSleepDuration(console.log, 5, 15)
         }
         const rows = (await page.$$('tr[role="row"]')).slice(1);
 
         for (const row of rows) {
-          // Extracting the invoice date (assuming it's in a format like 'MM/DD/YYYY')
-          console.log(row)
           const invoiceDate = await row.$eval('td.hidden-xs:nth-child(4)', td => td.innerText.trim());
-
           console.log("Invoice Date", invoiceDate)
           
-          // Convert the date to 'YYYYMMDD'
           const date = DateTime.fromFormat(invoiceDate, 'M/d/yyyy')
           const formattedDate = date.toFormat('yyyyMMdd');
           
           if (!isDateWithinLastDay(date)) {
-
-            
             const acctNum = await row.$eval('td.hidden-xs:nth-child(2) .summary-column-sub-item', td => td.innerText.replace("Account #", "").trim())
-
             console.log("looking at ", acctNum)
             
             const viewInvoiceLink = await row.$('a[aria-label*="View invoice"]');
             if (viewInvoiceLink) {
-              await sleep(2000) 
+              await randomSleepDuration(console.log, 1, 3) 
               await page.evaluate(el => el.click(), viewInvoiceLink);
-              await sleep(4000)
+              await randomSleepDuration(console.log, 3, 5)
               await waitUntilFilesExist("pdfs/", ["Webview.pdf"])
               const newFileName = `pdfs/DentonMunicipalUtilities/DentonMunicipalUtilities_${acctNum || online_access_username}_${formattedDate}.pdf`
               try {
@@ -116,19 +101,15 @@ async function main() {
               } catch(e) {
                 console.log("!!!!!!!!!!!!!!!!!!!!!!!!!!!!!file not found for ", acctNum)
               }
-              
             }
           }
         }
       }
     }
     
-    // Close the browser when you're done
     console.log("closing browser... ")
     await browser.close();
     process.exit()
 }
-
-
 
 main()

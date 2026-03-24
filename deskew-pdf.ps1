@@ -29,8 +29,7 @@ foreach ($pdfFile in $pdfFiles) {
     # Step 2: Deskew each image
     Get-ChildItem $tempDirectory -Filter "image-$($pdfFile.BaseName)-*.png" | ForEach-Object {
         $outputPath = $_.FullName -replace "image-", "deskewed-"
-        # & magick convert $_.FullName -bordercolor White -border 20x20 -deskew 40% $outputPath
-        & magick convert $_.FullName -deskew 5% $outputPath # add -contrast to increase contrast
+        & magick convert $_.FullName -deskew 5% -background White -gravity center -trim +repage $outputPath
     }
 
     # Step 3: Recombine Images back into a PDF

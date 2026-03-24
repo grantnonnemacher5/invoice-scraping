@@ -1,0 +1,6 @@
+$s3Dir = 'NorthShoreGas'
+node .\scrapers\$s3Dir\$s3Dir-scrape-ongoing.js
+
+.\exec\upload_files.ps1 -localFolder .\pdfs\$s3Dir -scrapeDir $s3Dir -filter "$s3Dir*.pdf" -fresh "True"
+
+node .\import\trigger-invoyage-import.js "$s3Dir"
