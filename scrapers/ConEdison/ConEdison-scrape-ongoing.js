@@ -6,11 +6,7 @@ const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName,
-    deleteFilesWithoutPrefix,
-    getAccounts,
-    getFileNameMatchingRegex
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
@@ -23,7 +19,7 @@ const customPuppeteerLaunchOptions = {
     defaultNavigationTimeout: 60 * 1000,
     defaultTimeout: 60 * 1000,
     scraperId: 7,
-    // headless: false,
+    headless: false,
     userDataDir: `${process.cwd()}\\chrome-data-dir`,
     args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
 }
@@ -50,8 +46,7 @@ const dashboardSelectors = {
     accountRowSelector: '.dashboard-third-party-accounts__table-row a',
     currentBillSelector: '[data-module="ViewCurrentBill"]',
     viewBillPdfLinkSelector: 'a.js-bill-link',
-    viewBillApiPath: 'blob.core.windows.net/cecony-bill/',
-    downloadedFileRegex: new RegExp(/^[0-9a-z]{8}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{12}\.pdf$/)
+    viewBillApiPath: 'blob.core.windows.net/cecony-bill/'
 }
 
 
@@ -132,36 +127,23 @@ async function scrapeAccount(page, accountNumber) {
     debug(`[${accountNumber}] Clicking view bill...`);
     const downloadBillAnchor = await page.$(dashboardSelectors.viewBillPdfLinkSelector);
     if (downloadBillAnchor) {
-        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
-        downloadBillAnchor.click();
-
-        await randomSleepDuration(debug,120,180)
-        
-        debug(`[${accountNumber}] Clicked viewBillAnchor`);
-        
-        // wait for the file to be downloaded
-        await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileRegex]);
-        await randomSleepDuration(debug,10,15)
-        
-        debug(`[${accountNumber}] invoice Downloaded...`);
-        
         const targetFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
-        
-        // get the file matching above regex
-        const downloadedFileName = await getFileNameMatchingRegex(browserHelper.__downloadPath, dashboardSelectors.downloadedFileRegex);
 
-        await randomSleepDuration(debug,10,15)
-        if (downloadedFileName) {
-            debug(`Renaming file: `, downloadedFileName, "to", targetFileName)
-            await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, downloadedFileName);
-        }
-        await randomSleepDuration(debug,10,15)
-        // rename the file
-        debug(`[${accountNumber}] invoice Renamed...`);
-        
+        // ConEdison's "View Current Bill" click opens a popup tab pointed at a
+        // SAS-tokened blob URL. Capture the URL from Chrome's targetcreated
+        // event, close the popup before Chrome can render/download the PDF in
+        // it, then stream the bytes from Node. The SAS URL has its own auth —
+        // no cookies needed.
+        const billUrl = await browserHelper.captureNextPopupUrl(
+            () => downloadBillAnchor.click(),
+            {timeoutMs: 30000}
+        );
+        debug(`[${accountNumber}] captured bill URL`);
+
+        await browserHelper.downloadUrlToFile(billUrl, targetFileName);
+        debug(`[${accountNumber}] invoice saved as ${targetFileName}`);
     }
     await randomSleepDuration(debug,2,3)
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     debug(`[${accountNumber}] cleaning up...`);
 }
 

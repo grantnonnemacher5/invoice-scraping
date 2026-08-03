@@ -78,6 +78,10 @@ const SMARTHUB_SITES = [
         subdomain: 'myrec', // rappahannock
         utilityCompanyId: 526,
     },
+    // {
+    //     subdomain: 'barcelectric', 
+    //     utilityCompanyId: 1120,
+    // },
 ];
 
 // ─── Shared Puppeteer options (applied to every site) ─────────────────────────
@@ -112,7 +116,7 @@ async function runSite({ subdomain, utilityCompanyId }, downloadPath) {
     const browserHelper = new browserHelperClass(BASE_PUPPETEER_OPTIONS);
     browserHelper.__downloadPath = downloadPath;
 
-    const { uniqueAccounts, acctNums } = await getAccounts(utilityCompanyId);
+    const { uniqueAccounts, acctNums } = await getAccounts(utilityCompanyId, {dateThreshold: 30});
     debug(`[${subdomain}] ${acctNums.length} account number(s) to process:`, acctNums);
 
     for (const loginAccount of uniqueAccounts) {

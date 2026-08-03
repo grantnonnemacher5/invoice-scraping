@@ -187,14 +187,16 @@ async function deleteNonDirectoryFiles(directoryPath) {
 
 
 
-async function getFileNameMatchingRegex(directoryPath, regex) {
+async function getFileNamesMatchingRegex(directoryPath, regex) {
     const files = await fsPromise.readdir(directoryPath);
     const matchingFiles = files.filter(file => regex.test(file));
     if (!matchingFiles.length) {
         debug(`No file matching regex ${regex} found in ${directoryPath}`);
     }
-    return matchingFiles[0];
+    return matchingFiles;
 }
+
+
 
 async function getAccounts(filter, options={}) {
     if (typeof filter === 'number') {
@@ -202,7 +204,7 @@ async function getAccounts(filter, options={}) {
     } else if (filter == "all") {
 
     }
-    const {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES, filterCb} = options;
+    const {EXCLUDED_USERNAMES, EXCLUDED_WEBSITES, filterCb, LOCATING_INSTRUCTIONS_TEXT, EXCLUDED_LOCATING_INSTRUCTIONS_TEXT} = options;
     let accounts; 
     if (options == 'all') {
         accounts = await db("utility_accounts as ua")
@@ -210,7 +212,7 @@ async function getAccounts(filter, options={}) {
         .whereIn("ua.status", ["Active"])
         .andWhere(filter)
         .orderBy("latest_invoice_date")
-        .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date", "utility_company_id")
+        .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date", "utility_company_id", "locating_instructions")
     } else {
         accounts = await db("utility_account_meters as uam")
         .join("utility_accounts as ua", "uam.utility_account_id", "ua.id")
@@ -222,14 +224,14 @@ async function getAccounts(filter, options={}) {
         .andWhere("uam.billing_status", "!=", "Account Update")
         .andWhere("ua.invoice_requires_manual_processing", "=", "FALSE")
         .orderBy("latest_invoice_date")
-        .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date", "utility_company_id")
+        .select("online_access_username", "online_access_password", "online_access_url", "acct_num", "latest_invoice_date", "utility_company_id", "locating_instructions")
     }
     
 
     
     console.log("accounts before date filter:", accounts.length, accounts)
     const today = new Date(); // Current date and time
-    const thresholdDate = new Date(today.setDate(today.getDate() - (options.dateThreshold || 24)));
+    const thresholdDate = new Date(today.setDate(today.getDate() - (options.dateThreshold || 30)));
     if (options != "all") {
         accounts = accounts.filter( a => !a.latest_invoice_date || (new Date(a.latest_invoice_date) < thresholdDate) )
     }
@@ -245,22 +247,45 @@ async function getAccounts(filter, options={}) {
         .andWhere("invoice_requires_manual_processing", "!=", "TRUE")
         .pluck("acct_num").toSQL())
         account.acct_nums = await db("utility_accounts")
-            .where({status: "Active", online_access_username})
+            .where({ status: "Active", online_access_username })
             .andWhere("utility_company_id", "=", account.utility_company_id)
             .andWhere("latest_invoice_date", "<", thresholdDate)
-            .pluck("acct_num")
+            .andWhereNot("download_source", "=", "EP Olive")
+            .andWhere(function () {
+                const text = LOCATING_INSTRUCTIONS_TEXT || "";
+        
+                if (text === "") {
+                    // When LOCATING_INSTRUCTIONS_TEXT is falsy/empty:
+                    // Include rows where locating_instructions IS NULL
+                    this.whereNull("locating_instructions")
+                        // OR keep original behavior (contains empty string, which matches everything)
+                        .orWhere("locating_instructions", "LIKE", `%${text}%`);
+                } else {
+                    // Normal case: just do the original LIKE match
+                    this.where("locating_instructions", "LIKE", `%${text}%`);
+                }
+            })
+            .pluck("acct_num");
         console.log("Found acct nums:", account.acct_nums)
     }
     
-
+    console.log(`accounts:`, accounts)
+    
+    
     const acctNums = accounts
-            .filter( a => !(EXCLUDED_WEBSITES || []).includes(a.online_access_url))
-            .filter( a => !(EXCLUDED_USERNAMES || []).includes(a.online_access_username))
-            .map(a => a.acct_num)
+    .filter( a => !(EXCLUDED_WEBSITES || []).includes(a.online_access_url))
+    .filter( a => !(EXCLUDED_USERNAMES || []).includes(a.online_access_username))
+    .filter( a => !LOCATING_INSTRUCTIONS_TEXT || (a.locating_instructions || "").includes(LOCATING_INSTRUCTIONS_TEXT))
+    .filter( a => !EXCLUDED_LOCATING_INSTRUCTIONS_TEXT || !(a.locating_instructions || "").includes(EXCLUDED_LOCATING_INSTRUCTIONS_TEXT))
+    .map(a => a.acct_num)
     let uniqueAccounts = arrayUniq(accounts, ["online_access_username", "online_access_password", "online_access_url"]).filter(a => a.online_access_username)
+    console.log(`uniqueAccounts1:`, uniqueAccounts)
     if (filterCb) uniqueAccounts = uniqueAccounts.filter(filterCb)
+        console.log(`uniqueAccounts2:`, uniqueAccounts)
     if (EXCLUDED_WEBSITES) uniqueAccounts = uniqueAccounts.filter( a => !EXCLUDED_WEBSITES.includes(a.online_access_url)) // Sometimes we get bills from a third-party distributor, like Capterris
+    console.log(`uniqueAccounts3:`, uniqueAccounts)
     if (EXCLUDED_USERNAMES) uniqueAccounts = uniqueAccounts.filter( a => !EXCLUDED_USERNAMES.includes(a.online_access_username)) // Sometimes we have bogus usernames like '*******' in the db. Not sure why
+    console.log(`uniqueAccounts4:`, uniqueAccounts)
     debug(uniqueAccounts);
     return {uniqueAccounts, acctNums};
 }
@@ -293,7 +318,7 @@ module.exports = {
     getCookieFromResponse,
     deleteFilesWithoutPrefix,
     getAccounts,
-    getFileNameMatchingRegex,
+    getFileNamesMatchingRegex,
     filesExist,
     askQuestion,
     deleteNonDirectoryFiles,

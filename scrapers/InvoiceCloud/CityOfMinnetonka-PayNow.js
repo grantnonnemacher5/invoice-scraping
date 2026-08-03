@@ -17,7 +17,7 @@ const selectors = {
   firstPageLoad: "#ctl00_ctl00_cphBody_cphBodyLeft_ctrlVSInputs_rptInputs_ctl01_txtValue",
   submitLoginButton: "#ctl00_ctl00_cphBody_cphBodyLeft_btnSearch",
   loginSuccess: "#ctl00_ctl00_cphBody_cphBodyLeft_btnPaySelectedInvoicesTop",
-  firstBillLink: "a.item-first",
+  firstBillLink: "a.item-first,a.primary-action",
   payNowButton: "#ctl00_ctl00_cphBody_cphBodyLeft_lnkExpressPay"
 }
 
@@ -77,7 +77,7 @@ async function main() {
     console.log(billId)
     const invoiceDate = DateTime.fromFormat(rawInvoiceDate, 'M/d/yyyy').toFormat('yyyyMMdd');
 
-    // Click the first 'a.item-first' link in the firstRow
+    // Click the first "a.item-first,a.primary-action" link in the firstRow
     const firstBillLink = await firstRow.$(selectors.firstBillLink);
     if (firstBillLink) {
         await firstBillLink.click();

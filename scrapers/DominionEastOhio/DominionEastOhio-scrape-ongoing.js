@@ -34,11 +34,14 @@ let loginDetails = {
     passwordSelector: "input[name='PASSWORD']",
     loginButtonSelector: 'button#btnSubmit',
     loginSuccessSelector: 'a[href*="/signout"]',
-    // securityQuestionSelector: "#securityQuestion,#answer",
+    securityQuestionSelector: "#securityQuestion",
+    securityQuestionAnswerSelector: "#answer",
+    securityQuestionSubmitSelector: "button#btnSubmit",
+    badSecurityQuestionSelector: "#errorDiv p:nth-child(2), div.row.errorMessage p",
     badCredentialsSelector: "#errorDiv p:nth-child(2), div.row.errorMessage p",
     online_access_username: '$$____________$$',
     online_access_password: '$$____________$$',
-    // online_access_security_question_answer: "Olive",
+    online_access_security_question_answer: "Olive",
 
 };
 const dashboardSelectors = {

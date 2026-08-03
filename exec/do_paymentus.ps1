@@ -1,4 +1,4 @@
-$s3Dirs = @('CityOfAsheville') # 'CityOfDurham','CityOfSugarLand','CityOfNiles', 'CityOfWinchester', 'CountyOfHenrico'
+$s3Dirs = @('CityOfAsheville', 'Paymentus') # 'CityOfDurham','CityOfSugarLand','CityOfNiles', 'CityOfWinchester', 'CountyOfHenrico'
 
 $s3Dirs | % {
   $s3Dir = $_

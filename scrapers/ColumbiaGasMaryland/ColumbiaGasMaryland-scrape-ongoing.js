@@ -2,14 +2,10 @@ require("dotenv").config()
 const debug = require('debug')('ep-scraper:columbiagasmd');
 const browserHelperClass = require("../../helpers/browserHelper");
 const {deleteFilesWithoutPrefix} = require("../../helpers/scraperHelpers")
-const path = require('path');
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName,
-    deleteFileIfExists,
     getAccounts
 } = require("../../helpers/scraperHelpers");
 
@@ -19,6 +15,7 @@ const customPuppeteerLaunchOptions = {
     __debug: debug,
     __clickUsingEvaluate: true,
     __requireStealth: true,
+    headless: false,
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
 }
@@ -91,19 +88,29 @@ async function scrapeGlobalAccount(page, account) {
     await page.goto(dashboardSelectors.selectAccountPage, {waitUntil: 'networkidle0'});
     await randomSleepDuration(debug);
 
-    const accounts = await getAccountsLinksAndNamesFromTable(page);
+    let accounts = await getAccountsLinksAndNamesFromTable(page);
     if (!accounts.length) {
         debug(`[${account.online_access_username}]: No accounts found!`);
         return;
     }
 
-    debug(`[${account.online_access_username}]: Found ${accounts.length} accounts!`, JSON.stringify(accounts));
+    debug(`Accounts before filter`, accounts)
+    accounts = accounts.filter(acct =>
+        account.acct_nums.map(num => num.replace(/[^\d]/ig, "")).includes(acct.name)
+    )
+    debug(`Accounts after filter`, accounts)
+
+    debug(`[${account.online_access_username}]: Found ${accounts.length} due accounts!`, JSON.stringify(accounts));
 
     // loop over the accounts
     for (let i = 0; i < accounts.length; i++) {
-        debug(`[${account.online_access_username}]: START scraping account [${accounts[i].name}]: ${i + 1} of ${accounts.length} `);
-        await scrapeAccount(page, accounts[i]);
-        debug(`[${account.online_access_username}]: END scraping account [${accounts[i].name}]: ${i + 1} of ${accounts.length} `);
+        try {
+            debug(`[${account.online_access_username}]: START scraping account [${accounts[i].name}]: ${i + 1} of ${accounts.length} `);
+            await scrapeAccount(page, accounts[i]);
+            debug(`[${account.online_access_username}]: END scraping account [${accounts[i].name}]: ${i + 1} of ${accounts.length} `);
+        } catch(e) {
+            debug(`[${account.online_access_username}]: ERROR scraping account [${accounts[i].name}]: ${i + 1} of ${accounts.length} - Skipping...`)
+        }
     }
 }
 
@@ -118,49 +125,50 @@ async function scrapeAccount(page, account) {
     await randomSleepDuration(debug);
 
     debug(`[${account.name}]: Scraping the most recent bill...`);
-    // locate the most recent bill anchor
     const latestBillAnchor = await page.$(dashboardSelectors.latestBillDownloadLink);
     if (!latestBillAnchor) {
         debug(`[${account.name}]: No invoice found for account!`);
         return;
     }
 
-    debug(`[${account.name}]: Removing target attribute from invoice link...`);
-    await latestBillAnchor.evaluate(element => {
-        element.removeAttribute('target');
-    });
-
-    let invoiceFileNameFromServer = null;
-    // parse the bill date from its link
-    const billHref = await page.evaluate(anchor => anchor.getAttribute('href'), latestBillAnchor);
+    // Resolve the bill URL from the anchor and stream the PDF straight to disk
+    // via Node, forwarding the page's session cookies. This bypasses Chrome's
+    // PDF viewer and Save-As dialog entirely -- we never click the link.
+    const billHref = await page.evaluate(a => a.getAttribute('href'), latestBillAnchor);
+    const fullBillUrl = new URL(billHref, page.url()).toString();
     const invoiceDate = billHref.split('/').pop().replace(/-/g, '');
+    const targetBillFileName = `${vendor}_${account.name}_${invoiceDate}.pdf`;
 
-    // click on download link and intercept it
-    await browserHelper.elementClickUsingEvaluate(dashboardSelectors.latestBillDownloadLink);
-    const response = await page.waitForResponse(response => response.url().includes(billHref));
-    const contentDispositionHeader = response.headers()['content-disposition'];
-    if (contentDispositionHeader) {
-        invoiceFileNameFromServer = contentDispositionHeader.split('filename=')[1]?.replace(/"/g, '');
-    }
-    if (!invoiceFileNameFromServer) {
-        debug(`[${account.name}]: could not parse the invoice's file name!`);
-        return;
-    }
+    const userAgent = await page.evaluate(() => navigator.userAgent);
 
-    const accountNumber = account.name;
-    // there's no unique information about the Invoice number, so we simply use the account name and the invoice's date as the pdf file name
-    const targetBillFileName = `${vendor}_${accountNumber}_${invoiceDate}.pdf`;
-    debug(`[${account.name}]: INFO | billFileName, ${targetBillFileName} | invoiceFileNameFromServer ${invoiceFileNameFromServer}`);
-    debug(`[${account.name}]: ${targetBillFileName} Download started`);
-
-    await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, invoiceFileNameFromServer]);
-    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
-    await deleteFileIfExists(path.join(browserHelper.__downloadPath, invoiceFileNameFromServer));
+    debug(`[${account.name}]: fetching ${fullBillUrl} -> ${targetBillFileName}`);
+    await browserHelper.downloadUrlToFile(fullBillUrl, targetBillFileName, { userAgent });
     debug(`[${account.name}]: ${targetBillFileName} Download finished.`);
     await randomSleepDuration(debug);
 }
 
 async function getAccountsLinksAndNamesFromTable(page) {
+    // The choose-account page renders a server-side VueTable that defaults to
+    // 10 rows per page. Without bumping the limit we only see page 1 of the
+    // account list, the DB-filter below drops everything else, and the scraper
+    // silently no-ops. Logins with >100 accounts would still need real pagination.
+    // NOTE: VueTables generates a random suffix on the select's `id`
+    // (e.g. VueTables__limit_pbtnl, VueTables__limit_SaGmg) — query by name.
+    await page.evaluate(() => {
+        const sel = document.querySelector('select[name="limit"]');
+        if (!sel) return;
+        sel.value = '100';
+        const evt = document.createEvent('HTMLEvents');
+        evt.initEvent('change', true, true);
+        sel.dispatchEvent(evt);
+    });
+    await page.waitForFunction(() => {
+        const m = document.body.innerText.match(/Showing 1 to (\d+) of (\d+)/);
+        if (!m) return false;
+        const shown = parseInt(m[1], 10), total = parseInt(m[2], 10);
+        return shown >= Math.min(100, total);
+    }, {timeout: 30000}).catch(() => {});
+
     return page.$$eval(dashboardSelectors.accountListItemSelector, anchors => {
         return anchors.filter(anchor => !anchor.href.endsWith('add')).map(function (anchor) {
             return {

@@ -10,7 +10,7 @@ const {
     ensureFileIsSavedWithCorrectName,
     getAccounts,
     deleteFilesWithoutPrefix,
-    getFileNameMatchingRegex,
+    getFileNamesMatchingRegex,
     filesExist
 } = require("../../helpers/scraperHelpers");
 const {savePuppeteerError} = require("../../helpers/errorHelpers");
@@ -332,10 +332,18 @@ async function downloadPDF(page, response, accountNumber, downloadPDFSelector) {
     await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileRegex]);
 
     // get the file matching above regex
-    const downloadedFileName = await getFileNameMatchingRegex(browserHelper.__downloadPath, dashboardSelectors.downloadedFileRegex);
+    // getFileNamesMatchingRegex returns an ARRAY (files.filter(...)) — coerce to the
+    // first match so path.join() downstream doesn't throw
+    // `The "path" argument must be of type string. Received an instance of Array`.
+    const matchingFiles = await getFileNamesMatchingRegex(browserHelper.__downloadPath, dashboardSelectors.downloadedFileRegex);
+    const downloadedFileName = Array.isArray(matchingFiles) ? matchingFiles[0] : matchingFiles;
 
     // rename the file
-    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, downloadedFileName);
+    if (downloadedFileName) {
+        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, downloadedFileName);
+    } else {
+        debug(`WARNING: Downloaded file not found by regex ${dashboardSelectors.downloadedFileRegex}`);
+    }
 
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
 }

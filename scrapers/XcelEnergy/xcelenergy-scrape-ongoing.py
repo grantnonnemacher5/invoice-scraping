@@ -7,7 +7,7 @@ import shutil
 from datetime import datetime
 helpers_dir = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), 'helpers')
 sys.path.append(helpers_dir)
-from get_creds_from_db import get_creds_from_db
+from get_creds_from_db import get_creds_from_db, get_creds_by_account
 
 def expand_account_rows(page):
     display_more_button_selector = "button[Name='Display More']:not([disabled])"
@@ -16,7 +16,17 @@ def expand_account_rows(page):
             print("clicking button")
             page.click(display_more_button_selector)
 
-def run(playwright, user, passw, acct_nums):
+def expand_all_statements(page, max_clicks=100):
+    """Click 'Display More' inside the statements panel until it's gone."""
+    selector = "c-ma-bill-history-statements button[Name='Display More']:not([disabled])"
+    for _ in range(max_clicks):
+        if not page.is_visible(selector):
+            break
+        print("clicking Display More on statements")
+        page.click(selector)
+        time.sleep(1)
+
+def run(playwright, user, passw, acct_nums, history_mode=False):
     browser = playwright.chromium.launch(headless=False)  # Set headless=False if you want to see the browser
     context = browser.new_context()
 
@@ -50,7 +60,7 @@ def run(playwright, user, passw, acct_nums):
         # Extracting account numbers
         # click the extend button if available
         expand_account_rows(page)
-        
+
         account_rows = page.query_selector_all("tbody tr")
         account_numbas = []
         for row in account_rows:
@@ -76,8 +86,11 @@ def run(playwright, user, passw, acct_nums):
                     # End of  Selection
                     time.sleep(2)
 
+                    if history_mode:
+                        expand_all_statements(page)
+
                     tr_elements = page.query_selector_all('c-ma-bill-history-statements tr')
-                    if len(tr_elements) > 3:
+                    if not history_mode and len(tr_elements) > 3:
                         tr_elements = tr_elements[:3]
                     found = False
                     # Iterate through each tr element
@@ -119,10 +132,10 @@ def run(playwright, user, passw, acct_nums):
                                     time.sleep(3)
                                     found = True
                                     print("Submit button clicked.")
-                                    
+
                                 else:
                                     print("No submit button found in the cell.")
-                                    
+
 
                     if not found:
                         print("'Download PDF' not found.")
@@ -146,16 +159,31 @@ def run(playwright, user, passw, acct_nums):
                 print(f"Failed to close the browser: {e}")
 
 
-unique_accounts, acct_nums = get_creds_from_db(4)
-print(unique_accounts)
-creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
-# creds = [creds[3]]
+if len(sys.argv) > 1:
+    # History mode: download full statement history for a single account.
+    history_acct = sys.argv[1]
+    print(f"History mode for account {history_acct}")
+    cred_row = get_creds_by_account(4, history_acct)
+    if not cred_row:
+        print(f"No credential found for account {history_acct} on utility_company_id=4")
+        sys.exit(1)
+    username, password = cred_row
+    if all(c == '*' for c in username) or all(c == '*' for c in password):
+        print(f"Credential for account {history_acct} is masked; cannot log in.")
+        sys.exit(1)
+    with sync_playwright() as playwright:
+        run(playwright, username, password, [history_acct], history_mode=True)
+else:
+    unique_accounts, acct_nums = get_creds_from_db(4)
+    print(unique_accounts)
+    creds = [{'username': item[0], 'password': item[1]} for item in unique_accounts if not all(char == '*' for char in item[0]) and not all(char == '*' for char in item[1])]
+    # creds = [creds[3]]
 
-with sync_playwright() as playwright:
-    for cred in creds:
-        try:
-            print(cred)
-            run(playwright, cred['username'], cred['password'], acct_nums)
-        except Exception as e:
-            print(f"An error occurred while processing {cred['username']}: {e}")
-            continue  # Go to the next credential in case of an error
+    with sync_playwright() as playwright:
+        for cred in creds:
+            try:
+                print(cred)
+                run(playwright, cred['username'], cred['password'], acct_nums)
+            except Exception as e:
+                print(f"An error occurred while processing {cred['username']}: {e}")
+                continue  # Go to the next credential in case of an error

@@ -11,11 +11,42 @@ const {saveLoginError} = require("../helpers/errorHelpers")
 const usersAgents = require("../data/userAgents");
 const path = require("path");
 const fs = require("fs")
+const http = require("http");
+const https = require("https");
+
+// Stream an HTTP(S) URL straight to disk via Node, following redirects.
+// Used by BrowserHelper.downloadUrlToFile to bypass Chrome's PDF viewer +
+// download pipeline for cases where the bill URL is exposed via window.open.
+function streamUrlToFile(url, filePath, cookieHeader, userAgent) {
+    return new Promise((resolve, reject) => {
+        const u = new URL(url);
+        const lib = u.protocol === 'https:' ? https : http;
+        const headers = {};
+        if (cookieHeader) headers.cookie = cookieHeader;
+        if (userAgent) headers['user-agent'] = userAgent;
+        lib.get(url, {headers}, (res) => {
+            if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+                streamUrlToFile(new URL(res.headers.location, url).href, filePath, cookieHeader, userAgent)
+                    .then(resolve, reject);
+                return;
+            }
+            if (res.statusCode !== 200) {
+                reject(new Error(`HTTP ${res.statusCode} for ${url}`));
+                return;
+            }
+            const file = fs.createWriteStream(filePath);
+            res.pipe(file);
+            file.on('finish', () => file.close(() => resolve(filePath)));
+            file.on('error', reject);
+        }).on('error', reject);
+    });
+}
 
 class BrowserHelper {
 
     DEFAULT_LAUNCH_OPTIONS = {
         headless: true,
+        executablePath: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
     }
 
     constructor(launchOptions = {}) {
@@ -39,6 +70,10 @@ class BrowserHelper {
         this.__enablePageDebugging = launchOptions.__enablePageDebugging;
         this.__requiresRecaptchaSolver = launchOptions.__requiresRecaptchaSolver;
         this.__requiresStealth = launchOptions.__requiresStealth;
+        // When true, swap in rebrowser-puppeteer (a pre-patched fork of puppeteer)
+        // for the underlying engine. Closes the Runtime.Enable CDP leak that vanilla
+        // puppeteer-extra-stealth does not patch — primary lever for Cloudflare bot mgmt.
+        this.__useRebrowser = launchOptions.__useRebrowser;
         this.__isRecaptchaSolverEnabled = false;
         this.__isPuppeteerExtraEnabled = false;
         this.__isStealthEnabled = false;
@@ -57,7 +92,7 @@ class BrowserHelper {
         this.screenshotLog = []
         this.page = null;
 
-        setTimeout(_ => this.updateScreenshot(), 20000)
+        // setTimeout(_ => this.updateScreenshot(), 20000)
     }
 
     async updateScreenshot() {
@@ -84,9 +119,320 @@ class BrowserHelper {
                 puppeteer = await this.enableStealth();
             }
             this.browser = await puppeteer.launch(this.launchOptions);
+            if (this.__downloadPath) {
+                await this._initBrowserDownloadTracking();
+            }
         }
         return this.browser;
     }
+
+    // Browser-level download tracking via CDP.
+    //
+    // Why: `Page.setDownloadBehavior` (the deprecated per-page method previously used
+    // in getNewPage) is no longer reliable when puppeteer drives a native Chrome
+    // install — downloads silently fall back to the OS default Downloads folder,
+    // which is what bit us after switching from bundled chromium-for-testing to
+    // native chrome. `Browser.setDownloadBehavior` is the supported successor, and
+    // with `eventsEnabled: true` Chrome emits `Browser.downloadWillBegin` /
+    // `Browser.downloadProgress` events we can wait on for true completion (no more
+    // filesystem polling races on .crdownload files).
+    async _initBrowserDownloadTracking() {
+        this.__browserCdp = await this.browser.target().createCDPSession();
+        // NOTE: this call applies to the DEFAULT browser context only. Incognito
+        // contexts created later via createBrowserContext() do NOT inherit it
+        // and will fall back to Chrome's default behavior (Save-As prompt under
+        // native Chrome). _applyDownloadBehaviorToContext() handles those.
+        await this.__browserCdp.send('Browser.setDownloadBehavior', {
+            behavior: 'allow',
+            downloadPath: this.__downloadPath,
+            eventsEnabled: true,
+        });
+        this.__debug(`[downloads] default-context download behavior set: behavior=allow path=${this.__downloadPath}`);
+        this.__pendingDownloads = new Map(); // guid -> { suggestedFilename, state, ... }
+        this.__browserCdp.on('Browser.downloadWillBegin', (e) => {
+            this.__debug(`[downloads] willBegin: guid=${e.guid} suggestedFilename=${e.suggestedFilename} url=${e.url}`);
+            this.__pendingDownloads.set(e.guid, {
+                suggestedFilename: e.suggestedFilename,
+                url: e.url,
+                state: 'inProgress',
+            });
+        });
+        this.__browserCdp.on('Browser.downloadProgress', (e) => {
+            const dl = this.__pendingDownloads.get(e.guid);
+            if (!dl) return;
+            dl.state = e.state;
+            dl.totalBytes = e.totalBytes;
+            dl.receivedBytes = e.receivedBytes;
+            if (e.state !== 'inProgress') {
+                this.__debug(`[downloads] progress terminal: guid=${e.guid} state=${e.state} received=${e.receivedBytes}/${e.totalBytes} suggestedFilename=${dl.suggestedFilename}`);
+            }
+        });
+    }
+
+    // Per-incognito-context download wiring.
+    //
+    // Why: Browser.setDownloadBehavior without a browserContextId binds only to
+    // the default browser context. New incognito contexts (created per account
+    // in getNewPage) get nothing — under native Chrome this surfaces as a
+    // Save-As dialog because Chrome falls back to its default download UX. The
+    // bundled chromium-for-testing build masked this by silently saving without
+    // a prompt, so this only became visible after the executable switch.
+    //
+    // Re-uses the existing browser-level CDP session — events emitted for
+    // downloads in any context still reach the listeners attached in
+    // _initBrowserDownloadTracking, so we don't need a per-context session.
+    async _applyDownloadBehaviorToContext(context) {
+        if (!this.__browserCdp || !this.__downloadPath) {
+            this.__debug(`[downloads] skipping context wiring (cdp=${!!this.__browserCdp} downloadPath=${this.__downloadPath})`);
+            return;
+        }
+        const contextId = context && (context.id || context._id);
+        if (!contextId) {
+            this.__debug(`[downloads] no contextId on browser context — cannot apply behavior`);
+            return;
+        }
+        try {
+            await this.__browserCdp.send('Browser.setDownloadBehavior', {
+                behavior: 'allow',
+                browserContextId: contextId,
+                downloadPath: this.__downloadPath,
+                eventsEnabled: true,
+            });
+            this.__debug(`[downloads] context download behavior set: contextId=${contextId} path=${this.__downloadPath}`);
+        } catch (e) {
+            this.__debug(`[downloads] failed to set context download behavior: contextId=${contextId} err=${e.message}`);
+        }
+    }
+
+    // Arm a one-shot listener that resolves with Chrome's suggestedFilename for
+    // the next download to begin AND complete after this call. Must be invoked
+    // BEFORE the click that triggers the download:
+    //
+    //   const downloadPromise = browserHelper.expectDownload();
+    //   await browserHelper.elementClickUsingEvaluate(downloadLinkSelector);
+    //   const fileName = await downloadPromise;
+    expectDownload(timeoutMs = 120000) {
+        if (!this.__browserCdp) {
+            throw new Error('expectDownload requires __downloadPath to be set before launching the browser');
+        }
+        return new Promise((resolve, reject) => {
+            let capturedGuid = null;
+            let suggestedFilename = null;
+            const onWillBegin = (e) => {
+                if (capturedGuid) return; // first download wins
+                capturedGuid = e.guid;
+                suggestedFilename = e.suggestedFilename;
+                this.__debug(`download started: guid=${e.guid} suggestedFilename=${e.suggestedFilename}`);
+            };
+            const onProgress = (e) => {
+                if (e.guid !== capturedGuid) return;
+                if (e.state === 'completed') {
+                    cleanup();
+                    this.__pendingDownloads.delete(capturedGuid);
+                    resolve(suggestedFilename);
+                } else if (e.state === 'canceled') {
+                    cleanup();
+                    this.__pendingDownloads.delete(capturedGuid);
+                    reject(new Error(`Download canceled: ${suggestedFilename || capturedGuid}`));
+                }
+            };
+            const cleanup = () => {
+                this.__browserCdp.off('Browser.downloadWillBegin', onWillBegin);
+                this.__browserCdp.off('Browser.downloadProgress', onProgress);
+                clearTimeout(timer);
+            };
+            const timer = setTimeout(() => {
+                cleanup();
+                reject(new Error(capturedGuid
+                    ? `Download did not complete within ${timeoutMs}ms (file=${suggestedFilename})`
+                    : `Download did not start within ${timeoutMs}ms`));
+            }, timeoutMs);
+            this.__browserCdp.on('Browser.downloadWillBegin', onWillBegin);
+            this.__browserCdp.on('Browser.downloadProgress', onProgress);
+        });
+    }
+
+    // Run `triggerFn` (e.g. an anchor.click()) and capture the URL of the next
+    // popup tab Chrome opens. Closes the popup immediately so Chrome doesn't
+    // get a chance to render or download the PDF inside it.
+    //
+    // Why this and not a window.open wrapper: many sites trigger popups via
+    // dynamically-created `<a target="_blank">` clicks rather than the
+    // `window.open()` JS API. Those go straight through Chrome's navigation
+    // stack and never touch the JS function, so a JS-side wrapper sees nothing.
+    // `browser.on('targetcreated')` is the level above all that — it fires for
+    // every new tab/popup Chrome creates regardless of mechanism.
+    //
+    // The popup target's `url()` reflects CDP TargetInfo.url, which Chrome
+    // populates with the destination URL at target-creation time, so we can
+    // read it before the popup actually navigates.
+    //
+    //   const billUrl = await browserHelper.captureNextPopupUrl(
+    //       () => downloadAnchor.click()
+    //   );
+    //   await browserHelper.downloadUrlToFile(billUrl, 'invoice.pdf');
+    async captureNextPopupUrl(triggerFn, {timeoutMs = 30000} = {}) {
+        const browser = await this.getBrowserInstance();
+        const knownIds = new Set(browser.targets().map(t => t._targetId));
+
+        const popupPromise = new Promise((resolve, reject) => {
+            let resolved = false;
+            const cleanup = () => {
+                browser.off('targetcreated', onTargetCreated);
+                clearTimeout(timer);
+            };
+            const timer = setTimeout(() => {
+                cleanup();
+                if (!resolved) reject(new Error(`No popup URL captured within ${timeoutMs}ms`));
+            }, timeoutMs);
+
+            const onTargetCreated = async (target) => {
+                if (resolved) return;
+                if (target.type() !== 'page') return;
+                if (knownIds.has(target._targetId)) return;
+
+                const initialUrl = target.url();
+                this.__debug(`[downloads] popup target opened: ${initialUrl || '(empty)'}`);
+
+                // Fast path: target was created with the real URL (window.open(url))
+                if (initialUrl && initialUrl !== 'about:blank') {
+                    resolved = true;
+                    cleanup();
+                    try {
+                        const p = await target.page();
+                        if (p) await p.close();
+                    } catch (_) {}
+                    resolve(initialUrl);
+                    return;
+                }
+
+                // Slow path: popup created blank, parent will set location later
+                // (ConEdison pattern: `const w = window.open(); w.location = url;`).
+                // Attach CDP to the popup and grab the URL from the first
+                // Document-type request — fires BEFORE the PDF response arrives,
+                // so we can close the popup before Chrome starts a download.
+                try {
+                    const popupPage = await target.page();
+                    if (!popupPage) return;
+                    const cdp = await popupPage.target().createCDPSession();
+                    await cdp.send('Network.enable');
+                    cdp.on('Network.requestWillBeSent', async (e) => {
+                        if (resolved) return;
+                        if (e.type !== 'Document') return;
+                        const reqUrl = e.request && e.request.url;
+                        if (!reqUrl || reqUrl === 'about:blank') return;
+                        this.__debug(`[downloads] popup nav request: ${reqUrl}`);
+                        resolved = true;
+                        cleanup();
+                        try { await popupPage.close(); } catch (_) {}
+                        resolve(reqUrl);
+                    });
+                } catch (e) {
+                    this.__debug(`[downloads] popup hook error: ${e.message}`);
+                }
+            };
+            browser.on('targetcreated', onTargetCreated);
+        });
+
+        await triggerFn();
+        return popupPromise;
+    }
+
+    // Stream a URL to disk via Node's HTTP stack. Follows redirects. Forwards
+    // the page's cookies for the URL's origin so cookie-auth URLs work; for
+    // SAS-tokened or otherwise self-authed URLs cookies are simply unused.
+    //
+    // Use with captureNextWindowOpen() to grab a PDF whose URL is exposed via
+    // window.open. Avoids Chrome's PDF viewer + download events entirely — we
+    // just stream the bytes directly. `filename` is resolved relative to
+    // __downloadPath if not absolute.
+    async downloadUrlToFile(url, filename, {forwardCookies = true, userAgent} = {}) {
+        if (!this.__downloadPath && !path.isAbsolute(filename)) {
+            throw new Error('downloadUrlToFile needs __downloadPath set or an absolute filename');
+        }
+        const filePath = path.isAbsolute(filename) ? filename : path.join(this.__downloadPath, filename);
+        let cookieHeader = '';
+        if (forwardCookies) {
+            const page = await this.getPage();
+            const cookies = await page.cookies(url);
+            cookieHeader = cookies.map(c => `${c.name}=${c.value}`).join('; ');
+        }
+        const ua = userAgent || this.__customUserAgent;
+        await streamUrlToFile(url, filePath, cookieHeader, ua);
+        this.__debug(`[downloads] wrote ${filePath}`);
+        return filePath;
+    }
+
+    // Rewrite matching responses so Chrome treats them as downloads instead of
+    // rendering them in the built-in viewer.
+    //
+    // Why: under native Chrome, PDFs (Content-Type: application/pdf, no
+    // Content-Disposition: attachment) are handed to the built-in PDF viewer
+    // and Chrome never fires a download — `expectDownload` would just time out.
+    // The `<a download>` attribute trick is ignored cross-origin, and there's
+    // no launch flag that disables the viewer reliably without modifying the
+    // user's profile preferences. The only durable workaround is to rewrite
+    // the response headers on the wire via CDP Fetch domain.
+    //
+    // Per-page CDP — call after each new page is created (e.g. after login),
+    // because each puppeteer page needs its own Fetch.enable session.
+    //
+    // Pass narrow `urlPatterns` when possible — `'*'` works but pauses every
+    // response on the page at the response stage, which adds CDP roundtrips.
+    async forceDownloadResponses({urlPatterns = ['*'], mimeTypes = ['application/pdf']} = {}) {
+        const page = await this.getPage();
+        const pageCdp = await page.target().createCDPSession();
+        await pageCdp.send('Fetch.enable', {
+            patterns: urlPatterns.map(urlPattern => ({urlPattern, requestStage: 'Response'}))
+        });
+        this.__debug(`[downloads] forceDownloadResponses armed: urlPatterns=${JSON.stringify(urlPatterns)} mimeTypes=${JSON.stringify(mimeTypes)}`);
+        pageCdp.on('Fetch.requestPaused', async (event) => {
+            const {requestId, responseHeaders = [], responseStatusCode, responseStatusText, request} = event;
+            const url = request && request.url;
+            const ctHeader = responseHeaders.find(h => h.name.toLowerCase() === 'content-type');
+            const ctValue = ctHeader ? ctHeader.value : '';
+            const cdHeader = responseHeaders.find(h => h.name.toLowerCase() === 'content-disposition');
+            const cdValue = cdHeader ? cdHeader.value : '(none)';
+            const shouldForce = mimeTypes.some(t => ctValue.toLowerCase().includes(t));
+            this.__debug(`[downloads] paused: status=${responseStatusCode} phrase="${responseStatusText}" content-type="${ctValue}" content-disposition="${cdValue}" force=${shouldForce} url=${url}`);
+            try {
+                if (!shouldForce) {
+                    await pageCdp.send('Fetch.continueResponse', {requestId});
+                    return;
+                }
+                // Use Fetch.continueResponse with overridden headers rather than
+                // Fetch.fulfillRequest. fulfillRequest requires us to re-supply
+                // the body AND validates responseCode/responsePhrase strictly —
+                // empty responsePhrase paired with a 200 (which is what Chrome
+                // gives us for HTTP/2 responses) trips its "Invalid http status
+                // code or phrase" check. continueResponse with responseHeaders
+                // lets Chrome stream the original body and just swaps headers.
+                const newHeaders = responseHeaders
+                    .filter(h => h.name.toLowerCase() !== 'content-disposition')
+                    .concat([{name: 'Content-Disposition', value: 'attachment'}]);
+                // continueResponse requires responseCode alongside responseHeaders
+                // when overriding ("Cannot override only status or headers, both
+                // should be provided"). responsePhrase is optional and we omit it
+                // because it is empty for HTTP/2 responses, which validation rejects.
+                await pageCdp.send('Fetch.continueResponse', {
+                    requestId,
+                    responseCode: responseStatusCode,
+                    responseHeaders: newHeaders,
+                });
+                this.__debug(`[downloads] rewrote Content-Disposition -> attachment for ${url}`);
+            } catch (err) {
+                this.__debug(`[downloads] continueResponse with rewrite failed: ${err.message} (url=${url} status=${responseStatusCode} phrase="${responseStatusText}" headers=${responseHeaders.length})`);
+                try {
+                    await pageCdp.send('Fetch.continueResponse', {requestId});
+                    this.__debug(`[downloads] fallback plain continueResponse OK for ${url}`);
+                } catch (e2) {
+                    this.__debug(`[downloads] fallback continueResponse also failed: ${e2.message} (url=${url})`);
+                }
+            }
+        });
+        return pageCdp;
+    }
+
 
     async closeCurrentContext() {
         if (this.page) {
@@ -105,7 +451,15 @@ class BrowserHelper {
 
     async getNewPage() {
         const browser = await this.getBrowserInstance();
-        const context = await browser.createIncognitoBrowserContext();
+        // puppeteer 22+ (used by rebrowser-puppeteer) renamed createIncognitoBrowserContext to createBrowserContext.
+        // Keep both paths so this helper works on either engine.
+        const context = await (browser.createBrowserContext
+            ? browser.createBrowserContext()
+            : browser.createIncognitoBrowserContext());
+        // Wire download behavior for THIS context — see _applyDownloadBehaviorToContext.
+        // Must happen before the first download in the context. Doing it pre-newPage
+        // is safe and removes any race with a page-trigger fired right after open.
+        await this._applyDownloadBehaviorToContext(context);
         this.page = await context.newPage();
         if (this.defaultNavigationTimeout) {
             this.page.setDefaultNavigationTimeout(this.defaultNavigationTimeout);
@@ -113,12 +467,12 @@ class BrowserHelper {
         if (this.defaultTimeout) {
             this.page.setDefaultTimeout(this.defaultTimeout);
         }
-        if (this.__downloadPath) {
-            await this.page._client().send("Page.setDownloadBehavior", {
-                behavior: "allow",
-                downloadPath: this.__downloadPath,
-            })
-        }
+        // NOTE: download path is configured via Browser.setDownloadBehavior — for the
+        // default context in _initBrowserDownloadTracking() and for this incognito
+        // context just above in _applyDownloadBehaviorToContext(). The previous
+        // per-page Page.setDownloadBehavior call was dropped because that CDP method is
+        // deprecated and silently no-ops on native Chrome under Puppeteer 22+, which is
+        // what caused downloads to land in the OS Downloads folder.
         if (this.launchOptions.args && this.launchOptions.args.some((arg) => arg.includes('--proxy-server'))) {
             this.__debug("using proxy..", this.__proxyUsername, "*".repeat(this.__proxyPassword.length));
             await this.page.authenticate({
@@ -243,6 +597,9 @@ class BrowserHelper {
 
         await page.type(loginDetails.passwordSelector, loginDetails.online_access_password, {delay: 150});
         await randomSleepDuration(this.__debug);
+        if (loginDetails.submitDelay) {
+            await sleep(loginDetails.submitDelay)
+        }
         try {
             const loginButtonSelector = Array.isArray(loginDetails.loginButtonSelector) ? loginDetails.loginButtonSelector[1] : loginDetails.loginButtonSelector;
             await this.submitFormPromise(loginButtonSelector);
@@ -355,6 +712,8 @@ class BrowserHelper {
 
     async downloadAccountPDFBill(fullUrl, downloadedFileName, targetBillFileName) {
 
+        this.__debug(`[downloads] downloadAccountPDFBill start: url=${fullUrl} expectFile=${targetBillFileName} fallbackFile=${downloadedFileName} downloadPath=${this.__downloadPath}`);
+
         // create an anchor and trigger a click on it
         await this.createAnchorAndTriggerAClick(fullUrl, targetBillFileName);
 
@@ -362,10 +721,10 @@ class BrowserHelper {
         // sometimes the downloaded attribute is ignored (different content-disposition header having a different name etc..) so we must check whether one of the files exists
         await waitUntilFilesExist(this.__downloadPath, [downloadedFileName, targetBillFileName]);
 
-
-
         // here at least one of the files must exist
         await ensureFileIsSavedWithCorrectName(this.__downloadPath, targetBillFileName, downloadedFileName);
+
+        this.__debug(`[downloads] downloadAccountPDFBill done: file=${targetBillFileName}`);
     }
 
     async submitFormPromise(loginButtonSelector) {
@@ -381,7 +740,18 @@ class BrowserHelper {
             return;
         }
         if (!this.__isPuppeteerExtraEnabled) {
-            puppeteer = require('puppeteer-extra');
+            // Honor __useRebrowser here too: the solver runs BEFORE enableStealth in
+            // getBrowserInstance, so if we initialized plain puppeteer-extra now,
+            // enableStealth would see __isPuppeteerExtraEnabled === true and skip its
+            // rebrowser branch — silently dropping the engine swap. Pick the engine
+            // once, here, when the solver is the first to initialize puppeteer-extra.
+            if (this.__useRebrowser) {
+                const { addExtra } = require('puppeteer-extra');
+                puppeteer = addExtra(require('rebrowser-puppeteer'));
+                this.__debug("Using rebrowser-puppeteer engine...");
+            } else {
+                puppeteer = require('puppeteer-extra');
+            }
         }
         this.__isPuppeteerExtraEnabled = true;
         if (!process.env.TWO_CAPTCHA_API_KEY) {
@@ -411,7 +781,16 @@ class BrowserHelper {
         }
         this.__isStealthEnabled = true;
         if (!this.__isPuppeteerExtraEnabled) {
-            puppeteer = require('puppeteer-extra');
+            if (this.__useRebrowser) {
+                // Wrap rebrowser-puppeteer with puppeteer-extra so the stealth plugin still applies.
+                // rebrowser-puppeteer additionally patches the Runtime.Enable CDP leak that vanilla
+                // stealth misses — this is what modern Cloudflare bot mgmt keys on.
+                const { addExtra } = require('puppeteer-extra');
+                puppeteer = addExtra(require('rebrowser-puppeteer'));
+                this.__debug("Using rebrowser-puppeteer engine...");
+            } else {
+                puppeteer = require('puppeteer-extra');
+            }
         }
         this.__isPuppeteerExtraEnabled = true;
         const stealthPlugin = require('puppeteer-extra-plugin-stealth');
@@ -451,20 +830,26 @@ class BrowserHelper {
         await this.page.goto(invoiceImageBase64FullUrl, {waitUntil: 'networkidle0'});
 
         // get the dimensions of the image
-        const scrollDimension = await this.page.evaluate(() => {
+        const scrollDimension = await this.page.evaluate(async () => {
+            const img = document.querySelector('img');
+            if (!img.complete) {
+                await new Promise(r => img.addEventListener('load', r, {once: true}));
+            }
+            try { await img.decode(); } catch (_) {}
             return {
-                width: document.querySelector('img').width,
-                height: document.querySelector('img').height
+                width: img.naturalWidth,
+                height: img.naturalHeight
             }
         })
-        // set the viewport to the same size as the image to get rid of the left & right background being added to the final pdf
+        if (!scrollDimension.width || !scrollDimension.height) {
+            throw new Error(`Invoice image failed to load (got ${scrollDimension.width}x${scrollDimension.height})`);
+        }
         await this.page.setViewport({
             width: scrollDimension.width,
             height: scrollDimension.height,
             deviceScaleFactor: 2
         })
         await randomSleepDuration (console.log, 5,10)
-        // save the page as pdf with the same size as the image so we will have a single page pdf, without page breaks
         await this.page.pdf({
             path: path.join(this.__downloadPath, invoiceFinalFileName),
             width: scrollDimension.width,
@@ -473,6 +858,7 @@ class BrowserHelper {
     }
 
     async createAnchorAndTriggerAClick(fullUrl, targetBillFileName) {
+        this.__debug(`[downloads] createAnchorAndTriggerAClick: url=${fullUrl} downloadAttr=${targetBillFileName}`);
         await this.page.evaluate((targetBillFileName, fullUrl) => {
             let link = document.querySelector("a#ep-pdf-getter");
             if (!link) {
@@ -486,6 +872,8 @@ class BrowserHelper {
             link.click();
         }, targetBillFileName, fullUrl);
     }
+
+  
 
     async clickAndBypassProtocolTimeoutErrorIfNeeded(selector) {
         try {

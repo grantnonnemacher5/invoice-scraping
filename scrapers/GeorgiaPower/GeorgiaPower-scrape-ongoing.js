@@ -16,8 +16,9 @@ const customPuppeteerLaunchOptions = {
     defaultTimeout: 90 * 1000,
     args: ['--start-maximized'],
     scraperId: 17, //TODO update this,
-    // headless: false,
-    // __requiresStealth: true
+    headless: false,
+    __requiresStealth: true,
+    
 }
 
 let loginDetails = {

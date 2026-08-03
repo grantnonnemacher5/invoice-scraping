@@ -10,7 +10,9 @@ param (
     [Parameter(Mandatory=$false)]
     [int]$minFileSize = 20, 
     [Parameter(Mandatory=$false)]
-    [string]$fresh = ""
+    [string]$fresh = "",
+    [Parameter(Mandatory=$false)]
+    [string]$replace = ""
 )
 
 & .\exec\delete_small_files.ps1 -directory $localFolder -sizeThresholdKB 2 # delete blank files outright
@@ -34,7 +36,7 @@ foreach ($localFile in $localFiles) {
     $key = $keyPrefix + $localFile.Name
     $exists = $existingObjects | Where-Object { $_.Key -eq $key }
 
-    if (-not $exists) {
+    if ($replace -or -not $exists) {
         Write-Host "Uploading $localFile..."
         Write-S3Object -BucketName $bucketName -Key $key -File $localFile.FullName
     } else {

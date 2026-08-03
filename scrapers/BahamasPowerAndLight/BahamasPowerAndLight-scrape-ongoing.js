@@ -16,11 +16,26 @@ const customPuppeteerLaunchOptions = {
     __debug: debug,
     __clickUsingEvaluate: true,
     __requiresStealth: true,
-    __useDefaultUserAgent: true,
+    // __useRebrowser: true,        // swap engine to rebrowser-puppeteer to close the Runtime.Enable CDP leak (modern Cloudflare detector)
+    __useDefaultUserAgent: true, // let stealth plugin manage the UA for consistency with the rest of the fingerprint
     defaultNavigationTimeout: 60 * 1000,
     defaultTimeout: 60 * 1000,
     scraperId: 16,
-    headless: false
+    headless: false,             // headful: full rendering engine, much harder to fingerprint than headless
+    args: [
+        '--disable-blink-features=AutomationControlled',      // removes navigator.webdriver flag (top Cloudflare tell)
+        '--disable-features=AutomationControlled',            // belt-and-suspenders with the blink flag above
+        '--disable-features=IsolateOrigins,site-per-process', // reduces cross-origin fingerprinting surface
+        '--disable-site-isolation-trials',
+        '--disable-infobars',                                  // hides "Chrome is being controlled" bar
+        '--disable-background-timer-throttling',               // keeps timers realistic in background tabs
+        '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-popup-blocking',
+        '--window-size=1920,1080',
+    ]
 }
 
 let loginDetails = {
@@ -53,7 +68,7 @@ const EXCLUDED_USERNAMES = ['********']
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts, acctNums} = await getAccounts(594, {EXCLUDED_USERNAMES, dateThreshold: 30});
+    const {uniqueAccounts, acctNums} = await getAccounts(594, {EXCLUDED_USERNAMES, dateThreshold: 28});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;

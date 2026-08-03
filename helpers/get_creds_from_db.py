@@ -42,9 +42,49 @@ def get_creds_from_db(utility_company_id):
 
     except Error as e:
         print("Error while connecting to MySQL", e)
-        
+
     finally:
         # Closing database connection
         if connection.is_connected():
+            connection.close()
+            print("MySQL connection is closed")
+
+
+def get_creds_by_account(utility_company_id, acct_num):
+    """Fetch (username, password) for a single account on a given utility.
+
+    Returns a tuple (username, password) if a matching active row exists,
+    otherwise None. Used by history-mode scraping where the caller already
+    knows which account they want to back-fill.
+    """
+    connection = None
+    try:
+        connection = mysql.connector.connect(host=os.environ['DATA_WAREHOUSE_IP'],
+                                             database='energyprint_production',
+                                             user=os.environ['DW_USER'],
+                                             password=os.environ['DW_PASSWORD'])
+
+        if connection.is_connected():
+            print("Connected to MySQL database")
+
+            sql_query = """
+            SELECT online_access_username, online_access_password
+            FROM utility_accounts as ua
+            WHERE utility_company_id = %s
+            AND acct_num = %s
+            AND online_access_username IS NOT NULL
+            LIMIT 1
+            """
+
+            cursor = connection.cursor()
+            cursor.execute(sql_query, (utility_company_id, acct_num))
+            row = cursor.fetchone()
+            return row  # (username, password) or None
+
+    except Error as e:
+        print("Error while connecting to MySQL", e)
+
+    finally:
+        if connection is not None and connection.is_connected():
             connection.close()
             print("MySQL connection is closed")

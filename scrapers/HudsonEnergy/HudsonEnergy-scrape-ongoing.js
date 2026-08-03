@@ -16,42 +16,46 @@ const vendor = getCompanyNameFromFile(__filename);
 // utility_company_id = 56
 const UTILITY_COMPANY_ID = 56;
 
-// ─── Verified via Chrome inspection on 2026-03-21 ────────────────────────────
+// ─── Re-verified via Chrome inspection on 2026-07-09 ─────────────────────────
 //
-// Portal: https://account.hudsonenergy.net/  (Angular SPA — NOT www.myhudson.net)
-// Auth: Cookie-based session
+// Portal: https://account.hudsonenergy.net/  — REBUILT as a React SPA (Vite).
+// The old AngularJS app is gone: no ng-* attributes, no angular.element/scope.
+// Class names are CSS-module hashed (e.g. "_account-card_wideo_62"); the hash
+// suffix changes per build, so only match on stable prefixes via [class*=...].
+// Auth: Cookie-based session (unchanged)
 //
 // Login flow:
 //   1. Navigate to https://account.hudsonenergy.net/
-//   2. Fill #username and #password via native setter + input event
-//   3. Click #btnLogin
-//   4. Wait for navigation to /MyAccount (account selection list)
-//   loginSuccessSelector: '.account-info.account-list-item'
+//   2. Fill #username and #password (ids survived the rebuild), then click
+//      button[type="submit"] — the old #btnLogin id is GONE; the new button
+//      has no id, only a hashed class (_login-btn_glprj_*) and text "Sign In".
+//      Verified live 2026-07-09: it is the only <button> on the login page.
+//   3. Real navigation to /MyAccount (account selection list)
+//   loginSuccessSelector: 'button[class*="account-card-select-btn"]'
 //
-// Account selection (SLOW — up to ~60s for full list to render):
+// Account selection:
 //   URL: https://account.hudsonenergy.net/MyAccount
-//   - ng-repeat="accountListItem in AccountMasterSubList" generates the list
-//   - Each account has an anchor a[href="#collapse{acctNum}"] inside
-//     .account-info.account-list-item
-//   - Strategy: wait for a[href="#collapse{acctNum}"] up to 120s, then
-//     find that item's button.mt-20 (the "Select" button) and click it
-//   - After click: navigates to /MyAccount/AccountDetails/
+//   - Each account renders as div[class^="_account-card_"], expanded by
+//     default, containing text "Account #: {acctNum}" and a Select button
+//     button[class*="account-card-select-btn"]
+//   - Strategy: wait for the card whose text contains the account number,
+//     then click its Select button
+//   - Clicking Select triggers a REAL page navigation (marker test confirmed)
+//     to /MyAccount/AccountDetails/ — waitForNavigation still valid
 //
-// Account details page (SLOW — Angular loads billing data async):
+// Account details page:
 //   URL: https://account.hudsonenergy.net/MyAccount/AccountDetails/
-//   - Wait for [ng-click*="GetBillPDF"] to be visible (up to 90s)
-//   - Wait via waitForFunction for BillingHistory[0] to be populated
-//   - BillingHistory[0].BillDate = ISO date string → YYYYMMDD
-//   - MyAccountDetails.CompanyID = 11 (used in API URL, but not needed directly)
+//   - Billing history lives in React fiber state on an ancestor of the
+//     "View current bill" anchor (found via walking fiber.return and each
+//     fiber's memoizedState hook chain for an array whose [0].BillDate is set)
+//   - Same data shape as the old Angular scope: BillDate = ISO string → YYYYMMDD
+//   - NOTE: bills[0].BillPDFURL is a placeholder (samplebill.pdf) — do not use
 //
-// Bill PDF download:
-//   - Clicking [ng-click*="GetBillPDF"] triggers:
-//       POST /PortalApi//api/BillingDetails/GetBillPDF/{companyID}
-//       → Angular calls window.open('https://account.hudsonenergy.net/Docs/{uuid}.pdf')
+// Bill PDF download (UNCHANGED — verified working):
+//   - Clicking "View current bill" → API call → window.open(
+//       'https://account.hudsonenergy.net/Docs/{uuid}.pdf')
 //   - We intercept window.open before clicking to capture the URL without
-//     opening a popup (which requires separate tab handling in Puppeteer)
-//   - Then fetch the PDF using in-page fetch() with session credentials
-//     (same-origin cookies are included automatically)
+//     opening a popup, then fetch the PDF in-page with session cookies
 //   - Save as HudsonEnergy_{acctNum}_{YYYYMMDD}.pdf
 
 const LOGIN_URL = "https://account.hudsonenergy.net/";
@@ -80,8 +84,8 @@ let loginDetails = {
     loginUrl: LOGIN_URL,
     usernameSelector: "#username",
     passwordSelector: "#password",
-    loginButtonSelector: "#btnLogin",
-    loginSuccessSelector: ".account-info.account-list-item",
+    loginButtonSelector: 'button[type="submit"]',
+    loginSuccessSelector: 'button[class*="account-card-select-btn"]',
     badCredentialsSelector: ".alert-danger, .error-msg, [ng-show*='Error']:not(.ng-hide)",
     invalidFormDataEntered: ".alert-danger",
     online_access_username: "$$____________$$",
@@ -142,21 +146,28 @@ async function selectAccount(page, acctNum) {
     debug(`[${acctNum}] Navigating to account list...`);
     await page.goto(ACCOUNT_LIST_URL, { waitUntil: "networkidle0", timeout: 60000 });
 
-    // Wait for this specific account's anchor — the list loads lazily and can
+    // Wait for this specific account's card — the list loads lazily and can
     // take a long time. 120s timeout reflects the user-reported lag.
-    debug(`[${acctNum}] Waiting for account list to include #collapse${acctNum}...`);
-    await page.waitForSelector(`a[href="#collapse${acctNum}"]`, {
-        visible: true,
-        timeout: 120000,
-    });
+    // Cards render expanded by default with "Account #: {acctNum}" visible.
+    debug(`[${acctNum}] Waiting for account card for ${acctNum}...`);
+    await page.waitForFunction(
+        (acctNum) => {
+            const cards = Array.from(document.querySelectorAll('[class*="_account-card_"]'))
+                .filter((el) => el.className.startsWith("_account-card_"));
+            return cards.some((el) => el.textContent.includes(`Account #: ${acctNum}`));
+        },
+        { timeout: 120000, polling: 2000 },
+        acctNum
+    );
 
     await randomSleepDuration(debug, 1, 2);
 
-    // Find the list item containing this account's anchor and click its Select button
+    // Find the card containing this account number and click its Select button
     const clicked = await page.evaluate((acctNum) => {
-        const items = Array.from(document.querySelectorAll(".account-info.account-list-item"));
-        const item = items.find((el) => el.querySelector(`a[href="#collapse${acctNum}"]`));
-        const btn = item?.querySelector("button.mt-20");
+        const cards = Array.from(document.querySelectorAll('[class*="_account-card_"]'))
+            .filter((el) => el.className.startsWith("_account-card_"));
+        const card = cards.find((el) => el.textContent.includes(`Account #: ${acctNum}`));
+        const btn = card?.querySelector('button[class*="select-btn"]');
         if (btn) {
             btn.click();
             return true;
@@ -188,39 +199,48 @@ async function selectAccount(page, acctNum) {
 async function scrapeAccount(page, acctNum) {
     debug(`[${acctNum}] Waiting for View Current Bill link...`);
 
-    // Wait for the Angular link to be visible
-    await page.waitForSelector('[ng-click*="GetBillPDF"]', {
-        visible: true,
-        timeout: 90000,
+    // Install a helper that finds the billing history array in React fiber
+    // state: walk up from the "View current bill" anchor via fiber.return,
+    // scanning each fiber's memoizedState hook chain for an array of bills.
+    await page.evaluate(() => {
+        window.__getBillingHistory = () => {
+            const link = Array.from(document.querySelectorAll("a"))
+                .find((a) => a.textContent.trim() === "View current bill");
+            if (!link) return null;
+            const fiberKey = Object.keys(link).find((k) => k.startsWith("__reactFiber"));
+            if (!fiberKey) return null;
+            let fiber = link[fiberKey];
+            for (let hops = 0; fiber && hops < 40; hops++, fiber = fiber.return) {
+                let st = fiber.memoizedState;
+                for (let i = 0; st && i < 30; i++, st = st.next) {
+                    const v = st.memoizedState;
+                    if (Array.isArray(v) && v.length > 0 && v[0] && v[0].BillDate) return v;
+                }
+            }
+            return null;
+        };
     });
 
-    // Wait for Angular's BillingHistory[0] to be populated — this is the async
-    // data load that the user flagged as slow. Poll every 2s, up to 90s total.
+    // Wait for the link to render AND the billing data to populate — this is
+    // the async data load that the user flagged as slow. Poll every 2s.
     debug(`[${acctNum}] Waiting for billing history data...`);
     await page.waitForFunction(
         () => {
-            const el = document.querySelector('[ng-click*="GetBillPDF"]');
-            if (!el) return false;
-            const scope = angular.element(el).scope();
-            return scope && scope.BillingHistory && scope.BillingHistory.length > 0 && scope.BillingHistory[0].BillDate;
+            const bills = window.__getBillingHistory();
+            return bills && bills[0] && bills[0].BillDate;
         },
         { timeout: 90000, polling: 2000 }
     );
 
-    // Extract bill date and account details from Angular scope
+    // Extract bill date from React state
     const billInfo = await page.evaluate(() => {
-        const el = document.querySelector('[ng-click*="GetBillPDF"]');
-        const scope = angular.element(el).scope();
-        const bill = scope.BillingHistory[0];
-        const rawDate = bill.BillDate; // e.g. "2026-02-25T00:00:00"
-        const invoiceDate = rawDate.substring(0, 10).replace(/-/g, ""); // → "20260225"
-        return {
-            invoiceDate,
-            acctNum: scope.MyAccountDetails?.AccountNumber,
-        };
+        const bill = window.__getBillingHistory()[0];
+        const rawDate = bill.BillDate; // e.g. "2026-07-01T00:00:00"
+        const invoiceDate = rawDate.substring(0, 10).replace(/-/g, ""); // → "20260701"
+        return { invoiceDate };
     });
 
-    debug(`[${acctNum}] Invoice date: ${billInfo.invoiceDate} (account: ${billInfo.acctNum})`);
+    debug(`[${acctNum}] Invoice date: ${billInfo.invoiceDate}`);
 
     // Intercept window.open so the PDF URL is captured without a popup tab
     await page.evaluate(() => {
@@ -232,10 +252,11 @@ async function scrapeAccount(page, acctNum) {
         };
     });
 
-    // Click "View current bill" — triggers GetBillPDF(BillingHistory[0])
+    // Click "View current bill" — triggers the GetBillPDF API call
     debug(`[${acctNum}] Clicking View current bill...`);
     await page.evaluate(() => {
-        const link = document.querySelector('[ng-click*="GetBillPDF"]');
+        const link = Array.from(document.querySelectorAll("a"))
+            .find((a) => a.textContent.trim() === "View current bill");
         link.click();
     });
 

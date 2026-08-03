@@ -1,6 +1,6 @@
 $s3Dir = "CityOfEvanston"
 
-node .\scrapers\InvoiceCloud\$s3Dir-PayNow.js
+node .\scrapers\$s3Dir\$s3Dir-scrape-ongoing.js
 
 .\exec\upload_files.ps1 -localFolder .\pdfs\$s3Dir -scrapeDir $s3Dir
 

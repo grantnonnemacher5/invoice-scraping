@@ -6,9 +6,10 @@ const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist,
-    getAccounts, ensureFileIsSavedWithCorrectName, deleteFilesWithoutPrefix
+    getAccounts, deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
+const path = require("path");
+const fsPromise = require("fs").promises;
 
 const vendor = getCompanyNameFromFile(__filename);
 
@@ -38,7 +39,6 @@ const dashboardSelectors = {
     accountSelectedLabel: '[id$="View_lblAccount"]',
     firstBillSelector: '[aria-describedby*="grdStmtPmtHist_info"] tbody tr:has(a[href*="ViewStatement.aspx"]),[id*="View_grdStmtPmtHist"] tbody tr:has(a[href*="ViewStatement.aspx"])',
     billLinkSelector: 'a[href*="ViewStatement.aspx"]',
-    downloadedFileName: 'mypdf.pdf',
 }
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
@@ -128,13 +128,30 @@ async function scrapeAccount(page, account) {
         debug(`[${loginDetails.online_access_username}][${account}] parsed first bill link...`, billPDFLinkParsed);
         const billFileName = `${vendor}_${account}_${billDate}.pdf`;
         debug(`[${loginDetails.online_access_username}][${account}] Downloading bill...`, billFileName);
-        await openPDFPage(page, account, billPDFLinkParsed);
 
-        await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileName]);
-        debug(`[${loginDetails.online_access_username}][${account}] renaming file`, dashboardSelectors.downloadedFileName, 'to', billFileName);
-        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, dashboardSelectors.downloadedFileName);
+        // Fetch the PDF from inside the authenticated page rather than navigating to it.
+        // page.goto(pdfUrl) used to trigger a Chrome download with the bundled
+        // Chromium-for-Testing (PDF viewer disabled), but native Chrome's PDF viewer
+        // renders it inline — no download ever fires. Same fix as Capturis.
+        const pdfBase64 = await page.evaluate(async (url) => {
+            const r = await fetch(url, { credentials: 'include' });
+            if (!r.ok) throw new Error(`HTTP ${r.status} fetching PDF`);
+            const bytes = new Uint8Array(await r.arrayBuffer());
+            // Sanity-check magic bytes so we don't save an HTML error page as a .pdf
+            if (!(bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46)) {
+                const ct = r.headers.get('content-type') || '';
+                throw new Error(`Response is not a PDF (content-type=${ct})`);
+            }
+            let binary = '';
+            for (let i = 0; i < bytes.byteLength; i++) binary += String.fromCharCode(bytes[i]);
+            return btoa(binary);
+        }, billPDFLinkParsed);
+
+        await fsPromise.writeFile(
+            path.join(browserHelper.__downloadPath, billFileName),
+            Buffer.from(pdfBase64, 'base64')
+        );
         debug(`[${loginDetails.online_access_username}][${account}] Bill downloaded...`, billFileName);
-        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
     } catch (err) {
         debug(`[${loginDetails.online_access_username}][${account}] Error scraping account...`, err);
     }
@@ -175,16 +192,6 @@ async function getAccountsListFromSelectDiv(page) {
         accounts = Array.from(accounts);
         return accounts.map(account => account.getAttribute('value'));
     }, dashboardSelectors.accountsItemInListSelector);
-}
-
-async function openPDFPage(page, account, billPDFLink) {
-    try {
-        await page.goto(billPDFLink);
-    } catch (err) {
-        if (!err.message.match(/ERR_ABORTED/)) {
-            throw err;
-        }
-    }
 }
 
 main()

@@ -60,8 +60,9 @@ async function scrapeGlobalAccount() {
     }
 
     await randomSleepDuration(debug, 10, 15);
-    const accounts = await getActiveAccountsFromApi();
+    let accounts = await getActiveAccountsFromApi();
     accounts.push(...missingAccts)
+    accounts = accounts.filter(acc => acc.accountNumber == "69906003")
 
     for (let account of accounts) {
         await randomSleepDuration(debug, 10, 15);

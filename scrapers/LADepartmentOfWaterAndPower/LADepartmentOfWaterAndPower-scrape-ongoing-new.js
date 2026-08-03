@@ -2,15 +2,12 @@ require("dotenv").config()
 const debug = require('debug')('ep-scraper:ladepartmentofwaterandpower');
 const browserHelperClass = require("../../helpers/browserHelper");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
-const path = require('path');
-const fs = require('fs').promises;
 
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
     getAccounts,
-    waitForFileToStabilize,
 } = require("../../helpers/scraperHelpers");
 const { formatDateToYYYYMMDD } = require("../../helpers/dateHelpers");
 
@@ -40,8 +37,10 @@ const SELECTORS = {
     accountListItem:        'a.pymtHis.removePadding.af_commandImageLink',
     // Account Summary detail page: the real/normalized account number shown
     accountSummaryNum:      'span.accountsummaryscanAccountnum',
-    // Account Summary detail page: "View Bill Details" link
-    viewBillDetails:        'a[title="Click here to view current charges details"]',
+    // Left sidebar: "View Bill" link (opens the ViewBill page containing the
+    // PDF iframe). LADWP renamed the inline "View Bill Details" link some time
+    // after Apr 2026; the left-nav link is the stable trigger.
+    viewBillDetails:        'a.cbLeft.af_commandLink[title="View Bill"]',
     // View Bill page: the inline PDF iframe
     pdfIframe:              'iframe[src*="getbillpdf"]',
     // Left sidebar: "Account Summary" link (returns to the account list)
@@ -50,7 +49,6 @@ const SELECTORS = {
     recaptchaSubmit:        '.af_commandImageLink [src*="images/ok.png"]',
 };
 
-const tempDirs = [];
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
 // ---------------------------------------------------------------------------
@@ -78,18 +76,6 @@ async function overrideSubmitFormPromise(loginButtonSelector) {
  */
 function normalizeAcctNum(acct) {
     return (acct || '').replace(/[\s\-]/g, '').toLowerCase();
-}
-
-/**
- * Wait for and capture the PDF response that the getbillpdf iframe triggers.
- * In headless Puppeteer there is no built-in PDF viewer, so the browser makes
- * a real HTTP GET to /ladwp/getbillpdf and Puppeteer can intercept it.
- */
-async function capturePdfResponse(page, timeoutMs = 60000) {
-    return page.waitForResponse(
-        resp => resp.url().includes('/ladwp/getbillpdf') && resp.status() === 200,
-        { timeout: timeoutMs }
-    );
 }
 
 /**
@@ -182,92 +168,42 @@ async function scrapeAccount(page, displayAcctNum, username) {
         ? formatDateToYYYYMMDD(pageInfo.dueDate)
         : formatDateToYYYYMMDD(new Date());
     const billFileName = `${vendor}_${accountNumber}_${billDate}.pdf`;
-    const finalFilePath = path.join(browserHelper.__downloadPath, billFileName);
 
     debug(`[${username}][${displayAcctNum}]: account=${accountNumber} dueDate=${pageInfo.dueDate} → ${billFileName}`);
 
-    // ── Step 3: Set up PDF interception BEFORE clicking ──────────────────────
-    // In headless Puppeteer (no built-in PDF viewer) the browser makes a real
-    // HTTP GET to getbillpdf, which we intercept here.
-    const pdfResponsePromise = capturePdfResponse(page, 60000);
-
-    debug(`[${username}][${displayAcctNum}]: ── Step 3: clicking "View Bill Details"`);
+    // ── Step 3: Click "View Bill" (left sidebar) ──────────────────────────────
+    debug(`[${username}][${displayAcctNum}]: ── Step 3: clicking "View Bill"`);
     await page.evaluate((sel) => {
         document.querySelector(sel)?.click();
     }, SELECTORS.viewBillDetails);
 
-    // ── Step 4: Await the PDF response and save it ───────────────────────────
-    debug(`[${username}][${displayAcctNum}]: ── Step 4: waiting for PDF response`);
-    let pdfBuffer;
+    // ── Step 4: Wait for the PDF iframe, then stream the PDF via Node ────────
+    // We bypass Chrome's PDF viewer (which would otherwise replace the response
+    // body with its wrapper HTML — `chrome-extension://…/pdf_embedder.css`) by
+    // pulling the iframe.src and streaming it ourselves through Node's HTTP
+    // stack with the page's cookies. See helpers/browserHelper.js.
+    debug(`[${username}][${displayAcctNum}]: ── Step 4: waiting for PDF iframe`);
+    let pdfUrl;
     try {
-        const pdfResponse = await pdfResponsePromise;
-        pdfBuffer = await pdfResponse.buffer();
-        debug(`[${username}][${displayAcctNum}]: PDF captured via response interception (${pdfBuffer.length} bytes)`);
-    } catch (interceptErr) {
-        // Fallback: if response interception failed (e.g., cached or viewer took
-        // over), try downloading via a secondary page in the same context.
-        debug(`[${username}][${displayAcctNum}]: Response interception failed (${interceptErr.message}), trying secondary-page download`);
-        pdfBuffer = await downloadPdfViaSecondaryPage(page, displayAcctNum, username);
-        if (!pdfBuffer) {
-            debug(`[${username}][${displayAcctNum}]: Both download strategies failed – skipping`);
-            await navigateBackToList(page, username, displayAcctNum);
-            return;
-        }
-        debug(`[${username}][${displayAcctNum}]: PDF captured via secondary page (${pdfBuffer.length} bytes)`);
+        await page.waitForSelector(SELECTORS.pdfIframe, { timeout: 60000 });
+        pdfUrl = await page.$eval(SELECTORS.pdfIframe, el => el.src);
+    } catch (err) {
+        debug(`[${username}][${displayAcctNum}]: PDF iframe did not appear: ${err.message}`);
+        await navigateBackToList(page, username, displayAcctNum);
+        return;
     }
 
-    await fs.writeFile(finalFilePath, pdfBuffer);
-    debug(`[${username}][${displayAcctNum}]: ✓ Saved ${billFileName}`);
+    try {
+        await browserHelper.downloadUrlToFile(pdfUrl, billFileName);
+        debug(`[${username}][${displayAcctNum}]: ✓ Saved ${billFileName}`);
+    } catch (err) {
+        debug(`[${username}][${displayAcctNum}]: PDF download failed: ${err.message}`);
+        await navigateBackToList(page, username, displayAcctNum);
+        return;
+    }
 
     // ── Step 5: Click "Account Summary" sidebar → return to account list ──────
     await navigateBackToList(page, username, displayAcctNum);
-}
-
-/**
- * Fallback PDF download strategy: opens a secondary page in the SAME incognito
- * context (so it shares session cookies) and navigates it to the getbillpdf
- * URL with download-to-disk enabled.  Returns the PDF as a Buffer.
- */
-async function downloadPdfViaSecondaryPage(page, displayAcctNum, username) {
-    // We need the PDF URL from the iframe (if the View Bill page has loaded)
-    let pdfUrl;
-    try {
-        await page.waitForSelector(SELECTORS.pdfIframe, { timeout: 20000 });
-        pdfUrl = await page.$eval(SELECTORS.pdfIframe, el => el.src);
-        debug(`[${username}][${displayAcctNum}]: Fallback – PDF URL from iframe: ${pdfUrl}`);
-    } catch (_) {
-        debug(`[${username}][${displayAcctNum}]: Fallback – could not find PDF iframe`);
-        return null;
-    }
-
-    const uniqueDownloadDir = path.join(browserHelper.__downloadPath, `temp_${Date.now()}_${displayAcctNum}`);
-    tempDirs.push(uniqueDownloadDir);
-    await fs.mkdir(uniqueDownloadDir, { recursive: true });
-
-    const context = page.browserContext();
-    const pdfPage = await context.newPage();
-    try {
-        const client = await pdfPage.target().createCDPSession();
-        await client.send('Page.setDownloadBehavior', {
-            behavior: 'allow',
-            downloadPath: uniqueDownloadDir,
-        });
-
-        // Navigate to the PDF URL – will download in headless mode
-        await pdfPage.goto(pdfUrl, { waitUntil: 'networkidle0', timeout: 30000 }).catch(() => {});
-
-        // Wait for the file to land and stabilise
-        const fileName = await waitForFileToStabilize(uniqueDownloadDir, /.*/, { timeoutMs: 60000 });
-        const downloadedFilePath = path.join(uniqueDownloadDir, fileName);
-        const buffer = await fs.readFile(downloadedFilePath);
-        return buffer;
-    } catch (err) {
-        debug(`[${username}][${displayAcctNum}]: Secondary-page download error: ${err.message}`);
-        return null;
-    } finally {
-        await pdfPage.close().catch(() => {});
-        // Temp dir cleaned up in finalCleanup()
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -353,7 +289,7 @@ async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
     browserHelper.submitFormPromise = overrideSubmitFormPromise;
 
-    const { uniqueAccounts } = await getAccounts(452);
+    const { uniqueAccounts } = await getAccounts(452, {dateThreshold: 30});
 
     for (const account of uniqueAccounts) {
         const baseError = {
@@ -379,27 +315,7 @@ async function main() {
     }
 
     await browserHelper.closeBrowser();
-    await finalCleanup();
     process.exit();
-}
-
-// ---------------------------------------------------------------------------
-// Cleanup
-// ---------------------------------------------------------------------------
-
-async function finalCleanup() {
-    for (const dir of tempDirs) {
-        try {
-            const exists = await fs.access(dir).then(() => true).catch(() => false);
-            if (exists) {
-                await fs.rm(dir, { recursive: true, force: true });
-                debug(`Cleanup: removed ${dir}`);
-            }
-        } catch (e) {
-            debug(`Cleanup: could not remove ${dir}: ${e.message}`);
-        }
-    }
-    tempDirs.length = 0;
 }
 
 main();

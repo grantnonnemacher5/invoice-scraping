@@ -56,7 +56,7 @@ const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const { uniqueAccounts } = await getAccounts(1465, {dateThreshold: 33});
+    const { uniqueAccounts } = await getAccounts(1465, {dateThreshold: 30});
 
     for (const account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;

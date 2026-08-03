@@ -29,7 +29,7 @@ const apiDetails = {
 const missingAccts = [{accountNumber: "69907001", accountId: 7503171}, {accountNumber: "69906005", accountId: 17153283}]
 const EXCLUDED_USERNAMES = ['********']
 async function main() {
-    const {uniqueAccounts} = await getAccounts(1729, {EXCLUDED_USERNAMES, dateThreshold: 1});
+    const {uniqueAccounts} = await getAccounts(1729, {EXCLUDED_USERNAMES});
     for (let account of uniqueAccounts) {
         apiDetails.online_access_username = account.online_access_username;
         apiDetails.online_access_password = account.online_access_password;

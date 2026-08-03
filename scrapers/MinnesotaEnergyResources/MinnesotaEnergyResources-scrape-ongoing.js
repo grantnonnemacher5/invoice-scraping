@@ -3,13 +3,12 @@ const debug = require('debug')('ep-scraper:minnesotaenergyresources');
 const browserHelperClass = require("../../helpers/browserHelper");
 const path = require('path');
 
+const fsPromise = require('fs').promises;
+
 const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName,
-    deleteFileIfExists,
     getAccounts,
     deleteFilesWithoutPrefix
 } = require("../../helpers/scraperHelpers");
@@ -24,7 +23,7 @@ const customPuppeteerLaunchOptions = {
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 90 * 1000,
     __requiresStealth: true,
-    // headless: false
+    headless: false
 
 }
 
@@ -177,7 +176,6 @@ async function scrapeAccountsFromPage(page, acctNums)  {
 }
 
 async function scrapeAccount(page, accountNumber) {
-    let invoiceFileNameFromServer;
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
     debug(`[${loginDetails.online_access_username}][page ${dashboardSelectors.pageIndex}/${dashboardSelectors.totalPagesCount}]: Scraping account: ${accountNumber}...`);
@@ -197,42 +195,53 @@ async function scrapeAccount(page, accountNumber) {
 
     debug(`[${accountNumber}]: Found invoice date: ${formattedInvoiceDate}`);
 
-    // removing the target="_blank" attribute so the pdf network request is done in the same page context and we can intercept it (needed below)
-    await viewBillButton.evaluate(element => {
-        element.removeAttribute('target');
-    });
+    // Read the PDF URL off the link and fetch it from inside the authenticated page,
+    // rather than clicking the link. The previous flow relied on the click navigating
+    // to the BillPdf URL and Chrome auto-downloading the response (because bundled
+    // Chromium-for-Testing has the PDF viewer disabled). With native Chrome the viewer
+    // renders the PDF inline and the navigation lands the page on the viewer — no file
+    // is written, and the subsequent "go back" navigation also breaks. Fetching the
+    // URL ourselves keeps us on the bills page and bypasses Chrome's PDF viewer.
+    const pdfUrl = await viewBillButton.evaluate(el => el.href);
 
+    let result;
     try {
-        const [, response] = await Promise.all([
-            page.click(dashboardSelectors.viewBillSelector),
-            page.waitForResponse(response => response.url().includes('BillPdf?billid'))
-        ]);
-
-        // get the file name from the response headers
-        const contentDispositionHeader = response.headers()['content-disposition'];
-        if (contentDispositionHeader) {
-            debug(contentDispositionHeader)
-            invoiceFileNameFromServer = contentDispositionHeader.split('filename=')[1]?.replace(/"/g, '');
-        }
-        if (!invoiceFileNameFromServer) {
-            debug(`[${accountNumber}]: could not parse the invoice's file name!`);
-            return;
-        }
+        result = await page.evaluate(async (url) => {
+            const r = await fetch(url, { credentials: 'include' });
+            if (!r.ok) throw new Error(`HTTP ${r.status} fetching PDF`);
+            const cd = r.headers.get('content-disposition') || '';
+            const buf = new Uint8Array(await r.arrayBuffer());
+            // Sanity-check magic bytes so we don't save an HTML error page as a .pdf
+            if (!(buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46)) {
+                const ct = r.headers.get('content-type') || '';
+                throw new Error(`Response is not a PDF (content-type=${ct})`);
+            }
+            let binary = '';
+            for (let i = 0; i < buf.byteLength; i++) binary += String.fromCharCode(buf[i]);
+            return { contentDisposition: cd, base64: btoa(binary) };
+        }, pdfUrl);
     } catch (e) {
         debug(`[${accountNumber}]: Downloading the pdf ERROR`, e);
+        return;
+    }
+
+    // Server filename is in Content-Disposition (e.g. "inline;filename=bill5911857039.pdf")
+    const invoiceFileNameFromServer = (result.contentDisposition.split('filename=')[1] || '').replace(/"/g, '').trim();
+    if (!invoiceFileNameFromServer) {
+        debug(`[${accountNumber}]: could not parse the invoice's file name!`);
         return;
     }
     debug(`[${accountNumber}]: invoiceFileNameFromServer: ${invoiceFileNameFromServer}`);
 
     const invoiceNumber = invoiceFileNameFromServer.replace(/bill|\.pdf/g, '').trim();
-
     const targetBillFileName = `${vendor}_${accountNumber}_${formattedInvoiceDate}_${invoiceNumber}.pdf`;
 
     debug(`[${accountNumber}]: INFO | billFileName, ${targetBillFileName} | invoiceFileNameFromServer ${invoiceFileNameFromServer}`);
-    await randomSleepDuration(debug,20,30)
-    await waitUntilFilesExist(browserHelper.__downloadPath, [targetBillFileName, invoiceFileNameFromServer]);
-    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetBillFileName, invoiceFileNameFromServer);
-    await deleteFileIfExists(path.join(browserHelper.__downloadPath, invoiceFileNameFromServer));
+
+    await fsPromise.writeFile(
+        path.join(browserHelper.__downloadPath, targetBillFileName),
+        Buffer.from(result.base64, 'base64')
+    );
     debug(`[${accountNumber}]: ${targetBillFileName} Download finished.`);
     await randomSleepDuration(debug);
 

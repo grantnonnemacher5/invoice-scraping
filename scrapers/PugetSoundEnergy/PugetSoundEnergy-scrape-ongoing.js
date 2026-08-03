@@ -1,5 +1,7 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:pugetsoundenergy');
+const path = require("path");
+const fs = require("fs/promises");
 const browserHelperClass = require("../../helpers/browserHelper");
 const {savePuppeteerError} = require("../../helpers/errorHelpers");
 
@@ -8,8 +10,7 @@ const {
     getCompanyNameFromFile,
     ensureFolderExists,
     deleteFilesWithoutPrefix,
-    getAccounts, waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 const {formatDateToYYYYMMDD} = require("../../helpers/dateHelpers")
 
@@ -19,7 +20,7 @@ const customPuppeteerLaunchOptions = {
     scraperId: 9,
     __requiresStealth: true,
     __customLoginWaitOptions: {timeout: 60 * 1000},
-    // headless: false
+    headless: false
 }
 
 let loginDetails = {
@@ -35,9 +36,6 @@ let loginDetails = {
 };
 
 const dashboardSelectors = {
-    billRowsSelector: '#billing-history-table tbody tr',
-    billDateColumnSelector: 'td:nth-child(2)',
-    downloadBillAnchorSelector: "a.download-bill",
     billsPage: "https://www.pse.com/en/account-and-billing/bill-and-payment-history",
     accountsPage: "https://www.pse.com/en/account-and-billing/manage-account",
     accountsAPIPath: '/api/AccountSelector/GetSortedContractAccountJson',
@@ -149,37 +147,60 @@ async function scrapeAccount(page, account) {
         await randomSleepDuration(debug, 7,10)
         debug(`[${loginDetails.online_access_username}][${account.accountNumber}]: getting latest bill`);
 
-        const latestBill = await browserHelper.getElementByTextContent("Bill PDF", dashboardSelectors.billRowsSelector);
-
+        // The visible "Bill PDF" anchor href points at a wrapper viewer page, not
+        // the PDF itself. The real PDF URL is built by a click handler from the
+        // DataTable row data (Id + ConvertedActivityDate → ISO yyyy-mm-dd) and
+        // hits /api/AccountHistory/DownloadPaymentHistoryFile?documentId=&documentDate=,
+        // which returns Content-Type: application/pdf. Pull the latest bill row
+        // straight from the DataTable instance and reconstruct that URL.
+        const latestBill = await page.evaluate(() => {
+            const dt = window.jQuery('#billing-history-table').DataTable();
+            const rows = dt.rows().data().toArray();
+            const billRow = rows.find(r => r.BillPdfUrl);
+            if (!billRow) return null;
+            return {
+                id: billRow.Id,
+                activityDate: billRow.ConvertedActivityDate,
+                dueDate: billRow.ConvertedDueDate
+            };
+        });
 
         if (!latestBill) {
             debug(`[${loginDetails.online_access_username}]: No bills found for account ${account.accountNumber}`);
             return;
         }
 
-        const billDirectLink = await latestBill.$eval(dashboardSelectors.downloadBillAnchorSelector, element => element?.href);
-        if (!billDirectLink) {
-            debug(`[${loginDetails.online_access_username}]: No billDirectLink found for account ${account.accountNumber}`);
-            return;
-        }
-        console.log("Found bilLDirectLink:", billDirectLink)
-        // const invoiceId = billDirectLink.split('/bill-history/')[1].split('&')[0];
-        const billDateRaw = await latestBill.$eval(dashboardSelectors.billDateColumnSelector, el => el.innerText)
-        const billDate = formatDateToYYYYMMDD(billDateRaw);
+        // ConvertedActivityDate is "MM/DD/YY" — convert to "YYYY-MM-DD" for the API
+        const [m, d, y] = latestBill.activityDate.split('/');
+        const isoActivityDate = `20${y}-${m}-${d}`;
+        const pdfUrl = `https://www.pse.com/api/AccountHistory/DownloadPaymentHistoryFile?documentId=${encodeURIComponent(latestBill.id)}&documentDate=${encodeURIComponent(isoActivityDate)}`;
 
+        // Filename keeps existing convention: bill due date in YYYYMMDD
+        const billDate = formatDateToYYYYMMDD(latestBill.dueDate);
         const billFileName = `${vendor}_${account.accountNumber}_${billDate}.pdf`;
-        const downloadedFileName = "DownloadPaymentHistoryFile.pdf";
 
         await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
         debug(`[${loginDetails.online_access_username}]: Started downloading bill : ${billFileName}`);
-        await latestBill.$eval(dashboardSelectors.downloadBillAnchorSelector, el => el.click());
+        // Fetch the PDF bytes inside the page so session cookies go along, then
+        // write them straight to disk — bypasses Chrome's PDF Viewer entirely.
+        const base64Pdf = await page.evaluate(async (url) => {
+            const response = await fetch(url, { credentials: 'include' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const ct = response.headers.get('content-type') || '';
+            if (!ct.includes('pdf')) throw new Error(`Expected PDF, got ${ct}`);
+            const buffer = await response.arrayBuffer();
+            const bytes = new Uint8Array(buffer);
+            let binary = '';
+            for (let i = 0; i < bytes.byteLength; i++) {
+                binary += String.fromCharCode(bytes[i]);
+            }
+            return btoa(binary);
+        }, pdfUrl);
 
-        await waitUntilFilesExist(browserHelper.__downloadPath, [downloadedFileName, billFileName]);
-        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, downloadedFileName);
+        const destPath = path.join(browserHelper.__downloadPath, billFileName);
+        await fs.writeFile(destPath, Buffer.from(base64Pdf, 'base64'));
         debug(`[${loginDetails.online_access_username}]: Finished downloading bill : ${billFileName}`);
-
-        await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
 
     } catch (err) {
         await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)

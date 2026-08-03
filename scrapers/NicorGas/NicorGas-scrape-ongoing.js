@@ -7,8 +7,6 @@ const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName,
     deleteFilesWithoutPrefix,
     getAccounts,
 } = require("../../helpers/scraperHelpers");
@@ -20,7 +18,8 @@ const customPuppeteerLaunchOptions = {
     __clickUsingEvaluate: true,
     filterAccounts: false,
     scraperId: 7, //TODO: Update this
-    // headless: false
+    __requiresStealth: true,
+    headless: false
 }
 
 let loginDetails = {
@@ -42,7 +41,6 @@ const dashboardSelectors = {
     accountListItemSelector: 'td a[href*="NavigateToAccountSummary?accntId"]',
     accountSummary: 'li a[href="/Account/AccountList"]',
     billDetailsApiPath: '/Billing/ViewBill?',
-    downloadedFileName: "ViewBill.pdf"
 }
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
@@ -253,15 +251,26 @@ async function scrapeAccount(page, account) {
     debug(`[${account.accountNumber}]: downloading the bill`);
     
     await closeModalIfVisible(page);
-    // download the bill
-    await Promise.all([
-        page.click(dashboardSelectors.viewBillSelector),
-        waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileName])
-    ])
 
-    // ensure the file is saved with the correct name
-    debug(`[${account.accountNumber}]: ensure the file is saved with the correct name`);
-    await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, dashboardSelectors.downloadedFileName);
+    // Native Chrome opens application/pdf responses in its built-in viewer
+    // instead of triggering a download — page.click(viewBillSelector) used
+    // to drop the file in the download dir under bundled chromium-for-
+    // testing, but no longer does. The View Bill anchor's href is already
+    // the fully-qualified PDF URL (we extracted it as `billLink` above to
+    // parse bill metadata) and is authenticated by the session cookies on
+    // this page, so stream the bytes straight to disk via Node and skip
+    // Chrome's PDF viewer + popup tab entirely. downloadUrlToFile forwards
+    // cookies for the URL's origin and writes directly to targetFileName,
+    // so the post-download rename step (ensureFileIsSavedWithCorrectName)
+    // is no longer needed.
+    const userAgent = await page.evaluate(() => navigator.userAgent);
+    debug(`[${account.accountNumber}]: streaming PDF directly to disk`);
+    debug(`[${account.accountNumber}]: source URL: ${billLink}`);
+    debug(`[${account.accountNumber}]: target file: ${targetFileName}`);
+    debug(`[${account.accountNumber}]: user-agent: ${userAgent}`);
+    const writtenPath = await browserHelper.downloadUrlToFile(billLink, targetFileName, { userAgent });
+    debug(`[${account.accountNumber}]: PDF saved to ${writtenPath}`);
+
     await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor)
     debug(`[${account.accountNumber}]: end Scrape account`);
 }

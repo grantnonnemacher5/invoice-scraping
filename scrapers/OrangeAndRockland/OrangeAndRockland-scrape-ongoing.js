@@ -6,11 +6,7 @@ const {
     randomSleepDuration,
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName,
-    deleteFilesWithoutPrefix,
-    getAccounts,
-    getFileNameMatchingRegex
+    getAccounts
 } = require("../../helpers/scraperHelpers");
 
 const vendor = getCompanyNameFromFile(__filename);
@@ -43,8 +39,12 @@ const UTILITY_COMPANY_ID = 991;
 //   URL: https://www.oru.com/en/accounts-billing/my-account
 //   1. Wait for [data-module="ViewCurrentBill"]
 //   2. Read data-bill-date → YYYYMMDD
-//   3. Click a.js-bill-link → downloads UUID-named PDF
-//   4. Rename to OrangeAndRockland_{acctNum}_{YYYYMMDD}.pdf
+//   3. Click a.js-bill-link → page calls `window.open()` then sets the popup's
+//      location to a SAS-tokened blob URL. Use browserHelper.captureNextPopupUrl
+//      to grab the URL and close the popup before Chrome renders/downloads it,
+//      then stream the PDF via Node (downloadUrlToFile). Letting Chrome handle
+//      the download in the popup wedges the main page's Runtime context, which
+//      hangs the next account's selectAccount() at protocolTimeout (~3 min).
 
 const MY_ACCOUNT_URL = "https://www.oru.com/en/accounts-billing/my-account";
 
@@ -56,7 +56,7 @@ const customPuppeteerLaunchOptions = {
     defaultNavigationTimeout: 60 * 1000,
     defaultTimeout: 60 * 1000,
     scraperId: 991,
-    // headless: false,
+    headless: false,
     userDataDir: `${process.cwd()}\\chrome-data-dir`,
     args: ['--profile=Default --user-agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36"']
 };
@@ -77,8 +77,6 @@ let loginDetails = {
     online_access_password: '$$____________$$',
     online_access_security_question_answer: "Olive",
 };
-
-const downloadedFileRegex = new RegExp(/^[0-9a-z]{8}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{12}\.pdf$/);
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
@@ -232,32 +230,23 @@ async function scrapeAccount(page, acctNum) {
         return;
     }
 
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
+    const targetFileName = `${vendor}_${acctNum}_${invoiceDate}.pdf`;
 
     debug(`[${acctNum}] Clicking View Bill...`);
-    downloadBillAnchor.click();
+    // The page opens a popup via window.open() and later sets its location to a
+    // SAS-tokened blob URL. Capture that URL from the popup's first Document
+    // request and close the popup before Chrome renders/downloads the PDF — if
+    // we let Chrome handle the download in the popup, the main page's Runtime
+    // context hangs and the next account's selectAccount() times out at
+    // protocolTimeout (~3 min). Stream the PDF straight to disk via Node.
+    const billUrl = await browserHelper.captureNextPopupUrl(
+        () => downloadBillAnchor.click(),
+        { timeoutMs: 60 * 1000 }
+    );
+    debug(`[${acctNum}] captured bill URL`);
 
-    // ORU/ConEdison bill generation is slow — wait before polling for the file
-    await randomSleepDuration(debug, 120, 180);
-
-    debug(`[${acctNum}] Waiting for download to complete...`);
-    await waitUntilFilesExist(browserHelper.__downloadPath, [downloadedFileRegex]);
-    await randomSleepDuration(debug, 10, 15);
-
-    debug(`[${acctNum}] Bill downloaded`);
-
-    const targetFileName = `${vendor}_${acctNum}_${invoiceDate}.pdf`;
-    const downloadedFileName = await getFileNameMatchingRegex(browserHelper.__downloadPath, downloadedFileRegex);
-
-    await randomSleepDuration(debug, 10, 15);
-    if (downloadedFileName) {
-        debug(`Renaming: ${downloadedFileName} → ${targetFileName}`);
-        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, targetFileName, downloadedFileName);
-    }
-
-    await randomSleepDuration(debug, 10, 15);
-    await deleteFilesWithoutPrefix(browserHelper.__downloadPath, vendor);
-    debug(`[${acctNum}] Done`);
+    await browserHelper.downloadUrlToFile(billUrl, targetFileName);
+    debug(`[${acctNum}] invoice saved as ${targetFileName}`);
 }
 
 main()

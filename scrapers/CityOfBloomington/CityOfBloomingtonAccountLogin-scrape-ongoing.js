@@ -45,7 +45,7 @@ let loginDetails = {
 };
 const dashboardSelectors = {
     firstInvoiceSelector: '.ic-table tbody tr',
-    viewBillSelector: 'a.item-first',
+    viewBillSelector: "a.item-first,a.primary-action",
     invoiceInfoSpanSelector: '.description.atc_node'
 }
 

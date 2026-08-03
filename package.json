@@ -53,13 +53,16 @@
     "axios": "^1.6.5",
     "debug": "^4.3.4",
     "dotenv": "^16.3.1",
+    "html2canvas": "^1.4.1",
     "knex": "^3.1.0",
     "lodash": "^4.17.21",
     "luxon": "^3.4.4",
     "mysql": "^2.18.1",
+    "pg": "^8.20.0",
     "puppeteer": "^21.7.0",
     "puppeteer-extra": "^3.3.6",
     "puppeteer-extra-plugin-recaptcha": "^3.6.8",
-    "puppeteer-extra-plugin-stealth": "^2.11.2"
+    "puppeteer-extra-plugin-stealth": "^2.11.2",
+    "rebrowser-puppeteer": "^22.15.0"
   }
 }

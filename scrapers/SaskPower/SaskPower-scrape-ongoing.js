@@ -70,7 +70,7 @@ async function main() {
 
     for (const loginAccount of uniqueAccounts) {
         const baseError = {
-            utility_company_scraper_id: 0,
+            utility_company_scraper_id: 16,
             online_access_username: loginAccount.online_access_username,
         };
 
@@ -101,7 +101,7 @@ async function main() {
 
         } catch (err) {
             debug(`[${loginAccount.online_access_username}] Fatal error:`, err.message);
-            await savePuppeteerError({ ...baseError, screenshots: browserHelper.screenshotLog }, err);
+
         }
 
         await browserHelper.closeCurrentContext();
@@ -143,16 +143,15 @@ async function scrapeAccounts(acctNums) {
             await downloadBill(acctNum);
         } catch (err) {
             debug(`[${acctNum}] Error: ${err.message}`);
-            await savePuppeteerError(
-                { utility_company_scraper_id: 0, acct_num: acctNum, online_access_username: loginDetails.online_access_username },
-                err
-            );
+           
         }
         await randomSleepDuration(debug, 3, 6);
     }
 }
 
 // ─── Switch the Select2 account dropdown to the target account ────────────────
+const MAX_SWITCH_ATTEMPTS = 2;
+
 async function switchToAccount(acctNum) {
     const page = browserHelper.page;
 
@@ -165,6 +164,30 @@ async function switchToAccount(acctNum) {
         return;
     }
 
+    let lastError;
+    for (let attempt = 1; attempt <= MAX_SWITCH_ATTEMPTS; attempt++) {
+        try {
+            await _switchToAccountAttempt(acctNum, page);
+            return;
+        } catch (err) {
+            lastError = err;
+            debug(`[${acctNum}] Switch attempt ${attempt}/${MAX_SWITCH_ATTEMPTS} failed: ${err.message}`);
+            if (attempt < MAX_SWITCH_ATTEMPTS) {
+                // Close any stale dropdown before retrying
+                await page.evaluate(() => {
+                    const field = document.querySelector('.select2-search__field');
+                    if (field) field.value = '';
+                    // Press Escape to close any open dropdown
+                    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+                });
+                await sleep(2000);
+            }
+        }
+    }
+    throw lastError;
+}
+
+async function _switchToAccountAttempt(acctNum, page) {
     // Wait for Select2 to become enabled (it's briefly disabled/greyed out on page load)
     debug(`[${acctNum}] Waiting for dropdown to become enabled...`);
     await page.waitForFunction(() => {
@@ -181,6 +204,12 @@ async function switchToAccount(acctNum) {
     // Wait for the search input to appear inside the open dropdown
     await page.waitForSelector('.select2-search__field', { visible: true, timeout: 15000 });
     await randomSleepDuration(debug, 1, 2);
+
+    // Clear any previous search text before typing
+    await page.evaluate(() => {
+        const field = document.querySelector('.select2-search__field');
+        if (field) field.value = '';
+    });
 
     // Type the account number to filter results (Select2 client-side search)
     await page.type('.select2-search__field', acctNum, { delay: 60 });
@@ -207,7 +236,13 @@ async function switchToAccount(acctNum) {
     }, acctNum);
 
     if (!clicked) {
-        throw new Error(`Account "${acctNum}" not found in dropdown`);
+        // Log what options were actually available for debugging
+        const availableOptions = await page.evaluate(() => {
+            return Array.from(document.querySelectorAll('.select2-results__option'))
+                .map(o => o.textContent.trim())
+                .filter(t => t.length > 0);
+        });
+        throw new Error(`Account "${acctNum}" not found in dropdown. Available: [${availableOptions.join(', ')}]`);
     }
 
     // Wait for the bill download button to show a NEW documentId — not just any
@@ -226,26 +261,60 @@ async function switchToAccount(acctNum) {
 }
 
 // ─── Download the most recent bill for the currently-loaded account ───────────
+// Retries the full download flow up to MAX_BILL_DOWNLOAD_ATTEMPTS times to
+// handle transient failures (truncated responses, network hiccups, stale DOM).
+const MAX_BILL_DOWNLOAD_ATTEMPTS = 3;
+const BILL_RETRY_DELAY_MS = 5000;
+
 async function downloadBill(acctNum) {
+    let lastError;
+    for (let attempt = 1; attempt <= MAX_BILL_DOWNLOAD_ATTEMPTS; attempt++) {
+        try {
+            return await _downloadBillAttempt(acctNum, attempt);
+        } catch (err) {
+            lastError = err;
+            debug(`[${acctNum}] Download attempt ${attempt}/${MAX_BILL_DOWNLOAD_ATTEMPTS} failed: ${err.message}`);
+            if (attempt < MAX_BILL_DOWNLOAD_ATTEMPTS) {
+                debug(`[${acctNum}] Retrying in ${BILL_RETRY_DELAY_MS / 1000}s...`);
+                await sleep(BILL_RETRY_DELAY_MS);
+            }
+        }
+    }
+    throw lastError;
+}
+
+async function _downloadBillAttempt(acctNum, attempt) {
     const page = browserHelper.page;
 
     // ── 1. Read the bill period end date from the hidden JSON blob ─────────────
-    const billDateStr = await page.evaluate(() => {
-        const el = document.querySelector('#MonthlyPowerUsageObj');
-        if (!el) return null;
-        try {
-            return JSON.parse(el.textContent).CurrentMeterReadEndDate || null;
-        } catch (e) {
-            return null;
-        }
-    });
+    // The #MonthlyPowerUsageObj element can be empty briefly after an account
+    // switch, so poll for up to 10 seconds before giving up.
+    let billDateStr = null;
+    const dateReadStart = Date.now();
+    const DATE_READ_TIMEOUT = 10000;
+    while (!billDateStr && Date.now() - dateReadStart < DATE_READ_TIMEOUT) {
+        billDateStr = await page.evaluate(() => {
+            const el = document.querySelector('#MonthlyPowerUsageObj');
+            if (!el || !el.textContent.trim()) return null;
+            try {
+                const obj = JSON.parse(el.textContent);
+                return obj.CurrentMeterReadEndDate || null;
+            } catch (e) {
+                return null;
+            }
+        });
+        if (!billDateStr) await sleep(500);
+    }
 
     if (!billDateStr) {
-        throw new Error(`[${acctNum}] Could not read CurrentMeterReadEndDate from #MonthlyPowerUsageObj`);
+        throw new Error(`[${acctNum}] Could not read CurrentMeterReadEndDate from #MonthlyPowerUsageObj after ${DATE_READ_TIMEOUT / 1000}s`);
     }
 
     // Format: "Mar 04, 2026" → "20260304"
     const d = new Date(billDateStr);
+    if (isNaN(d.getTime())) {
+        throw new Error(`[${acctNum}] Invalid date string from CurrentMeterReadEndDate: "${billDateStr}"`);
+    }
     const formattedDate = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
     debug(`[${acctNum}] Bill period end: ${billDateStr} → ${formattedDate}`);
 
@@ -259,13 +328,22 @@ async function downloadBill(acctNum) {
     }
     debug(`[${acctNum}] documentId=${documentId}`);
 
-    // ── 3. Arm the response interceptor, then click the button ────────────────
+    // ── 3. Arm response interceptors, then click the button ───────────────────
     // The button fires a POST to GetViewBillImageURL which returns the PDF as
-    // base64 JSON. The site always fires this request twice (by design), we
-    // capture the first occurrence.
-    const billResponsePromise = page.waitForResponse(
+    // base64 JSON. The site always fires this request twice (by design).
+    // We collect BOTH responses so if the first is truncated we can try the second.
+    const collectedResponses = [];
+    const responseCollector = (res) => {
+        if (res.url().includes('GetViewBillImageURL') && res.status() === 200) {
+            collectedResponses.push(res);
+        }
+    };
+    page.on('response', responseCollector);
+
+    // Also keep waitForResponse as a primary mechanism with generous timeout
+    const firstResponsePromise = page.waitForResponse(
         res => res.url().includes('GetViewBillImageURL') && res.status() === 200,
-        { timeout: 60000 }
+        { timeout: 90000 }
     ).catch(() => null);
 
     debug(`[${acctNum}] Clicking View/Download Bill button...`);
@@ -273,26 +351,67 @@ async function downloadBill(acctNum) {
         document.querySelector('#btnPowerBillBtnPdfURL')?.click();
     });
 
+    // Wait for the first response to arrive
+    await firstResponsePromise;
+
+    // Give extra time for the second response (the site fires two)
+    await sleep(3000);
+
+    // Clean up listener
+    page.off('response', responseCollector);
+
+    if (collectedResponses.length === 0) {
+        throw new Error(`[${acctNum}] GetViewBillImageURL response not received (timeout)`);
+    }
+    debug(`[${acctNum}] Collected ${collectedResponses.length} GetViewBillImageURL response(s)`);
+
     // ── 4. Parse the JSON response and decode the PDF ─────────────────────────
-    const billResponse = await billResponsePromise;
-    if (!billResponse) {
-        throw new Error(`[${acctNum}] GetViewBillImageURL response not received`);
+    // Try each collected response. Use response.text() instead of .json() for
+    // better diagnostics — .json() gives no info about what was actually received.
+    let billData = null;
+    let parseErrors = [];
+    for (let i = 0; i < collectedResponses.length; i++) {
+        const resp = collectedResponses[i];
+        let bodyText;
+        try {
+            bodyText = await resp.text();
+        } catch (e) {
+            parseErrors.push(`Response ${i + 1}: failed to read body — ${e.message}`);
+            continue;
+        }
+
+        if (!bodyText || bodyText.length === 0) {
+            parseErrors.push(`Response ${i + 1}: empty body`);
+            continue;
+        }
+
+        try {
+            billData = JSON.parse(bodyText);
+            debug(`[${acctNum}] Parsed response ${i + 1} successfully (${bodyText.length} chars)`);
+            break;
+        } catch (e) {
+            // Log a preview of the truncated body to aid debugging
+            const preview = bodyText.length > 200
+                ? bodyText.substring(0, 100) + '...[truncated]...' + bodyText.substring(bodyText.length - 80)
+                : bodyText;
+            parseErrors.push(`Response ${i + 1}: JSON parse failed (${bodyText.length} chars) — ${e.message} — preview: ${preview}`);
+            continue;
+        }
     }
 
-    let billData;
-    try {
-        billData = await billResponse.json();
-    } catch (e) {
-        throw new Error(`[${acctNum}] Failed to parse bill API response: ${e.message}`);
+    if (!billData) {
+        throw new Error(`[${acctNum}] All ${collectedResponses.length} GetViewBillImageURL response(s) failed to parse:\n  ${parseErrors.join('\n  ')}`);
     }
 
     if (!billData.fileBody) {
-        throw new Error(`[${acctNum}] No fileBody in bill API response`);
+        // Log available keys to help debug unexpected response shapes
+        const keys = Object.keys(billData).join(', ');
+        throw new Error(`[${acctNum}] No fileBody in bill API response (keys: ${keys})`);
     }
 
     const pdfBuffer = Buffer.from(billData.fileBody, 'base64');
     if (pdfBuffer.length < 1000) {
-        throw new Error(`[${acctNum}] PDF too small (${pdfBuffer.length} bytes) — likely an error`);
+        throw new Error(`[${acctNum}] PDF too small (${pdfBuffer.length} bytes) — likely an error response`);
     }
 
     // ── 5. Save the PDF ────────────────────────────────────────────────────────

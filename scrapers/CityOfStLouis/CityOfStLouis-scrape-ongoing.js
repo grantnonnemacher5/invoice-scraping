@@ -53,7 +53,7 @@ const EXCLUDED_USERNAMES = ['********']
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts, acctNums} = await getAccounts(542, {EXCLUDED_USERNAMES, dateThreshold: 30});
+    const {uniqueAccounts} = await getAccounts(542, {EXCLUDED_USERNAMES, dateThreshold: 30});
     for (let account of uniqueAccounts) {
         loginDetails.online_access_username = account.online_access_username;
         loginDetails.online_access_password = account.online_access_password;
@@ -66,7 +66,9 @@ async function main() {
         try {
             await openLoginPage();
             await browserHelper.logIn(loginDetails);
-            await scrapeGlobalAccount(account, acctNums);
+            // Per-login filter: use this account's own acct_nums (not a global
+            // flat list) so multi-account logins scrape only what they own.
+            await scrapeGlobalAccount(account, account.acct_nums || []);
         } catch (err) {
             debug(err)
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
@@ -94,7 +96,25 @@ async function scrapeGlobalAccount(account, acctNums=[]) {
 
     // get list of accounts from the table (link & name)
     let accounts = await getAccountsLinksAndNamesFromTable(page);
-    debug(`[${account.online_access_username}]: found total of ${accounts.length} accounts to scrape!`, JSON.stringify(accounts));
+    debug(`[${account.online_access_username}]: portal lists ${accounts.length} accounts; target list has ${acctNums.length}`, JSON.stringify(accounts));
+
+    // Filter portal rows against this login's own acct_nums, normalising out
+    // leading zeros per hyphen-separated segment. StLouis serves padded
+    // numbers ("000445803-000241572") while the DB mixes padded + unpadded,
+    // so both sides must be normalised before comparison.
+    //
+    // If the caller passed no targets (e.g. a legacy call), fall back to
+    // the old behaviour of scraping every row.
+    if (acctNums && acctNums.length) {
+        const normalizedTargets = acctNums.map(normalizeAcctNum);
+        accounts = accounts.reduce((acc, row) => {
+            const norm = normalizeAcctNum(row.name);
+            const idx = normalizedTargets.findIndex(t => t === norm || norm.endsWith(t) || t.endsWith(norm));
+            if (idx !== -1) acc.push({...row, dbAcctNum: acctNums[idx]});
+            return acc;
+        }, []);
+        debug(`[${account.online_access_username}]: matched ${accounts.length} row(s) after normalisation`, JSON.stringify(accounts));
+    }
 
     // loop over the accounts
     for (let i = 0; i < accounts.length; i++) {
@@ -102,6 +122,18 @@ async function scrapeGlobalAccount(account, acctNums=[]) {
         await scrapeAccount(page, accounts[i]);
         debug(`[${account.online_access_username}]: END scraping account [${accounts[i].name}]: ${i + 1} of ${accounts.length} `);
     }
+}
+
+// Normalise by stripping leading zeros from EACH hyphen-separated segment.
+//   "000445803-000241572" -> "445803-241572"
+//   "445803-241572"       -> "445803-241572"
+//   "0000"                -> "0"
+function normalizeAcctNum(raw) {
+    if (raw == null) return '';
+    return String(raw).trim()
+        .split('-')
+        .map(seg => seg.replace(/^0+/, '') || '0')
+        .join('-');
 }
 
 /** helpers **/
@@ -166,7 +198,7 @@ async function getFormattedBillDateFromPage() {
 
         if (row) {
           const rowText = row.textContent.replace("Bill Date: ", "").trim();
-          
+
           return rowText;
         }
 
@@ -187,7 +219,7 @@ async function scrapeAccount(page, account) {
     } catch(e) {
         debug("Failed to access account link: ", account.link)
         return
-    }   
+    }
 
     // locate the view latest bill link and click on it if it exists
     if (!(await clickOnLatestBillLinkIfItExists(page))) {
@@ -203,7 +235,11 @@ async function scrapeAccount(page, account) {
         return;
     }
 
-    const invoiceFileName = `${vendor}_${account.name}_${billDate}.pdf`;
+    // Filename uses the DB-stored account number verbatim so it matches
+    // whatever other systems expect. Falls back to the normalised portal
+    // name when no DB target was threaded through (legacy/unfiltered path).
+    const acctForFilename = account.dbAcctNum || normalizeAcctNum(account.name);
+    const invoiceFileName = `${vendor}_${acctForFilename}_${billDate}.pdf`;
     debug(`[${account.name}]: Invoice final name ${invoiceFileName}`);
 
     // get the html element presenting the invoice

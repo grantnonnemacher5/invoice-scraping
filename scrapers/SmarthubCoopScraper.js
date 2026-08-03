@@ -7,9 +7,10 @@ const {
     randomSleepDuration,
     ensureFolderExists,
     deleteFilesWithoutPrefix,
-    getAccounts, waitUntilFilesExist,
-    ensureFileIsSavedWithCorrectName,
+    getAccounts,
 } = require("../helpers/scraperHelpers");
+const fs = require('fs');
+const path = require('path');
 
 class SmarthubCoopScraper {
 
@@ -21,8 +22,8 @@ class SmarthubCoopScraper {
         this.utility_company_id = options.utility_company_id;
         this.loginDetails = {
             loginUrl: `https://${this.vendorDomain}.smarthub.coop/ui/#/login`,
-            usernameSelector: 'input[aria-label="Email"]',
-            passwordSelector: 'input[aria-label="Password"]',
+            usernameSelector: 'input[type="text"]',
+            passwordSelector: 'input[type="password"]',
             loginButtonSelector: '[data-cy="signInButton"] button',
             loginSuccessSelector: '[data-mat-icon-name="nav-sign-out"], [aria-label="CUSTOMER OVERVIEW"]',
             badCredentialsSelector: '[data-cy="loginErrorMessage"] .ng-star-inserted',
@@ -146,12 +147,8 @@ class SmarthubCoopScraper {
             const billFileName = `${this.vendor}_${accountNumber}_${billDatePDFSave}.pdf`;
             this.debug(`[${loginDetails.online_access_username}][${account.account}]: bill ${i + 1}/${bills.length} - billPDFLink:`, billPDFLink);
 
-            const downloadedFileName = `${billDateQueryParam}_${accountNumber}.pdf`;
-            this.debug(`[${loginDetails.online_access_username}][${account.account}]: bill ${i + 1}/${bills.length} - download starting: billFileName ${billFileName}`);
-            await this.openPDFPage(page, account, billPDFLink)
-
-            await waitUntilFilesExist(this.browserHelper.__downloadPath, [downloadedFileName, billFileName]);
-            await ensureFileIsSavedWithCorrectName(this.browserHelper.__downloadPath, billFileName, downloadedFileName);
+            this.debug(`[${loginDetails.online_access_username}][${account.account}]: bill ${i + 1}/${bills.length} - download starting: billFileName ${billFileName} downloadPath ${this.browserHelper.__downloadPath}`);
+            await this.downloadBillPdf(page, account, billPDFLink, billFileName);
             this.debug(`[${loginDetails.online_access_username}][${account.account}]: bill ${i + 1}/${bills.length} - downloaded finished:`, billFileName);
 
             await deleteFilesWithoutPrefix(this.browserHelper.__downloadPath, this.vendor)
@@ -179,13 +176,50 @@ class SmarthubCoopScraper {
         }
     }
 
-    async openPDFPage(page, account, billPDFLink) {
+    // Stream the bill PDF directly to disk via Node, bypassing Chrome's PDF viewer.
+    //
+    // Why not page.goto: under native Chrome, a navigation to a PDF URL is handed to
+    // the built-in PDF viewer instead of triggering a download -- no file is written,
+    // no download event fires, and the previous waitUntilFilesExist loop just
+    // timed out. SmartHub's bill URL is self-authed via the uuid query param and
+    // additionally accepts the user's session cookie, so a Node-side stream with
+    // forwarded cookies + matching user-agent is sufficient.
+    async downloadBillPdf(page, account, billPDFLink, billFileName) {
+        const username = this.loginDetails.online_access_username;
+        const targetPath = path.join(this.browserHelper.__downloadPath, billFileName);
+        let userAgent;
         try {
-            await page.goto(billPDFLink);
-        } catch (err) {
-            if (!err.message.match(/ERR_ABORTED/)) {
-                throw err;
+            userAgent = await page.evaluate(() => navigator.userAgent);
+        } catch (e) {
+            this.debug(`[${username}][${account.account}] could not read page user-agent (${e.message}); falling back to helper default`);
+        }
+        this.debug(`[${username}][${account.account}] downloadBillPdf: streaming to ${targetPath} ua=${userAgent || '(default)'}`);
+
+        try {
+            const writtenPath = await this.browserHelper.downloadUrlToFile(billPDFLink, billFileName, {userAgent});
+            const stats = await fs.promises.stat(writtenPath);
+            this.debug(`[${username}][${account.account}] downloadBillPdf: wrote ${writtenPath} (${stats.size} bytes)`);
+            if (stats.size === 0) {
+                throw new Error(`downloaded PDF is empty: ${writtenPath}`);
             }
+            // Sanity-check the file actually starts with a PDF signature -- if SmartHub
+            // returned an HTML error page (e.g. session expired), we want to fail loudly
+            // here instead of writing junk into the bill archive.
+            const fd = await fs.promises.open(writtenPath, 'r');
+            try {
+                const buf = Buffer.alloc(5);
+                await fd.read(buf, 0, 5, 0);
+                const header = buf.toString('utf8');
+                if (!header.startsWith('%PDF-')) {
+                    throw new Error(`downloaded file does not look like a PDF (header="${header}"): ${writtenPath}`);
+                }
+                this.debug(`[${username}][${account.account}] downloadBillPdf: PDF signature OK (${header})`);
+            } finally {
+                await fd.close();
+            }
+        } catch (err) {
+            this.debug(`[${username}][${account.account}] downloadBillPdf failed for ${billPDFLink}: ${err.message}`);
+            throw err;
         }
     }
 }

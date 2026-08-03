@@ -3,6 +3,7 @@ const debug = require('debug')('ep-scraper:paymentus');
 const path = require('path');
 const fs = require('fs').promises;
 const axios = require('axios');
+const https = require('https');
 const browserHelperClass = require("../../helpers/browserHelper");
 const { savePuppeteerError } = require("../../helpers/errorHelpers");
 const {
@@ -50,21 +51,43 @@ const UTILITY_CONFIG = [
     { utilityCompanyId: 1415, loginUrl: 'https://ipn2.paymentus.com/cp/winv', label: 'Winchester Public Utilities' },
     { utilityCompanyId: 331,  loginUrl: 'https://ipn.paymentus.com/cp/hnro',  label: 'County of Henrico' },
     { utilityCompanyId: 26,   loginUrl: 'https://ipn4.paymentus.com/cp/sprs', label: 'St Paul Regional Water Services' },
+    { utilityCompanyId: 1123,   loginUrl: 'https://ipn2.paymentus.com/cp/fbem', label: 'French Broad Electric' },
 ];
 
 // ─── Browser Setup ─────────────────────────────────────────────────────────────
 // Stealth: avoids bot-detection signals (navigator, webdriver flag, etc.)
 // reCAPTCHA solver: handles reCAPTCHA v2/v3 via 2captcha (TWO_CAPTCHA_API_KEY env var)
+// rebrowser engine: closes the Runtime.Enable CDP leak that vanilla stealth misses —
+//       this is what Datadome (French Broad) and reCAPTCHA v3 behavioral scoring key on.
 // Note: do NOT set __customUserAgent alongside stealth — stealth manages its own
 //       consistent UA/fingerprint pair; mismatching them triggers additional checks.
+//       __useDefaultUserAgent keeps that stealth-managed UA instead of letting logIn()
+//       overwrite it with a random per-username UA (which breaks fingerprint consistency).
 const customPuppeteerLaunchOptions = {
     __debug: debug,
     __requiresStealth: true,
     __requiresRecaptchaSolver: true,
+    __useRebrowser: true,
+    __useDefaultUserAgent: true,
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 120 * 1000,
     headless: false,
 };
+
+// Common real desktop viewports — picked at random per session so we don't present
+// the same fixed window fingerprint every run. deviceScaleFactor kept at 1 (the
+// overwhelmingly common value for these resolutions; a fixed DSF 2 at 1920w is rare).
+const VIEWPORTS = [
+    { width: 1920, height: 1080 },
+    { width: 1536, height: 864 },
+    { width: 1680, height: 1050 },
+    { width: 1600, height: 900 },
+    { width: 1440, height: 900 },
+];
+function randomViewport() {
+    const v = VIEWPORTS[Math.floor(Math.random() * VIEWPORTS.length)];
+    return { ...v, deviceScaleFactor: 1 };
+}
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
@@ -113,7 +136,7 @@ async function main() {
 
             try {
                 await browserHelper.getPage();
-                await browserHelper.page.setViewport({ width: 1920, height: 1000, deviceScaleFactor: 2 });
+                await browserHelper.page.setViewport(randomViewport());
 
                 const loginDetails = {
                     loginUrl,
@@ -154,7 +177,7 @@ async function scrapeLoginSession(page, loginAccount, loginUrl) {
 
     // Wait for accounts page to render fully
     await page.waitForSelector('.accountItem', { timeout: 30000 });
-    await randomSleepDuration(debug, 2, 3);
+    await randomSleepDuration(debug, 2, 5);
 
     // Collect all account cards: {idx, uiAcctNum, hasLink}
     const accountCards = await page.evaluate(() => {
@@ -197,7 +220,7 @@ async function scrapeLoginSession(page, loginAccount, loginUrl) {
 
         // Navigate back to accounts landing page for the next card
         await navigateToLanding(page, loginUrl, online_access_username);
-        await randomSleepDuration(debug, 3, 5);
+        await randomSleepDuration(debug, 4, 8);
     }
 }
 
@@ -218,27 +241,20 @@ async function processAccountCard(page, cardIdx, acctNum, username) {
 
     // Wait for bill history table
     await page.waitForSelector('tbody tr td', { timeout: 30000 });
-    await randomSleepDuration(debug, 2, 3);
+    await randomSleepDuration(debug, 2, 5);
 
     await downloadMostRecentBill(page, acctNum, username);
 }
 
 // ─── Download the most recent bill from the current bill history page ──────────
-// Handles two table structures:
-//   Sugar Land: 3 cols [Account, Date, View Bill]      date in col 1, format "Feb 24, 2026"
-//   Winchester: 8 cols [..., Bill Date, ..., View]     date found via "Bill Date" header, format "2026-03-12"
+// Handles varying table structures across Paymentus utilities:
+//   Sugar Land:    3 cols [Account, Date, View Bill]              date format "Feb 24, 2026"
+//   Winchester:    8 cols [..., Bill Date, ..., View]             date format "2026-03-12"
+//   French Broad:  4 cols [Account, Bill#, Bill Date, View Bill]  date in col 2
+// Column count/ordering varies, so we scan every cell in the first data row and
+// pick the first value parseBillDate accepts — no header-name or index assumptions.
 async function downloadMostRecentBill(page, acctNum, username) {
     const firstRow = await page.evaluate(() => {
-        // Locate "Bill Date" header cell to determine date column index dynamically
-        const allRows = Array.from(document.querySelectorAll('tr'));
-        const headerRow = allRows.find(r =>
-            Array.from(r.querySelectorAll('td, th')).some(c => c.textContent.trim() === 'Bill Date')
-        );
-        const headerCells = headerRow
-            ? Array.from(headerRow.querySelectorAll('td, th')).map(c => c.textContent.trim())
-            : [];
-        const billDateIdx = headerCells.indexOf('Bill Date'); // -1 if not found → fall back to col 1
-
         // First data row: must have ≥ 2 <td>s AND contain a link.
         // Winchester uses <td> (not <th>) for its header row, which has no link — this filter skips it.
         const dataRows = Array.from(document.querySelectorAll('tbody tr')).filter(
@@ -248,11 +264,12 @@ async function downloadMostRecentBill(page, acctNum, username) {
 
         const cells = Array.from(dataRows[0].querySelectorAll('td'));
         const link = dataRows[0].querySelector('a');
-        const dateIdx = billDateIdx >= 0 ? billDateIdx : 1; // default col 1 for Sugar Land
 
         return {
-            billDateRaw: cells[dateIdx] ? cells[dateIdx].textContent.trim() : '',
-            pdfUrl: link ? link.getAttribute('href') : null,
+            cellTexts: cells.map(c => c.textContent.trim()),
+            // .href resolves relative URLs against the page origin (French Broad's
+            // "view-external-bill.action?..." → "https://ipn2.paymentus.com/cp/view-external-bill.action?...")
+            pdfUrl: link ? link.href : null,
         };
     });
 
@@ -265,13 +282,22 @@ async function downloadMostRecentBill(page, acctNum, username) {
         return;
     }
 
-    // Parse "Feb 24, 2026" → "20260224"
-    const billDate = parseBillDate(firstRow.billDateRaw);
+    // Scan cells for the first one that parses as a valid date
+    let billDateRaw = null;
+    let billDate = null;
+    for (const text of firstRow.cellTexts) {
+        const parsed = parseBillDate(text);
+        if (parsed) {
+            billDateRaw = text;
+            billDate = parsed;
+            break;
+        }
+    }
     if (!billDate) {
-        debug(`[${username}][${acctNum}] Could not parse date: "${firstRow.billDateRaw}"`);
+        debug(`[${username}][${acctNum}] Could not parse date from any column: ${JSON.stringify(firstRow.cellTexts)}`);
         return;
     }
-    debug(`[${username}][${acctNum}] Bill date: "${firstRow.billDateRaw}" → ${billDate}`);
+    debug(`[${username}][${acctNum}] Bill date: "${billDateRaw}" → ${billDate}`);
 
     const targetFileName = `${vendor}_${acctNum}_${billDate}.pdf`;
     const targetFilePath = path.join(browserHelper.__downloadPath, targetFileName);
@@ -283,19 +309,53 @@ async function downloadMostRecentBill(page, acctNum, username) {
         return;
     }
 
-    // Paymentus/DataProse PDFs are served publicly — no session auth needed
+    // Two delivery models:
+    //   - Cross-origin (Sugar Land, Winchester, ...): public solsearcher.dataprose.com PDFs.
+    //     Fetch from Node via axios. Browser-side fetch would be blocked by CORS.
+    //   - Same-origin (French Broad, ...): Paymentus portal's view-external-bill.action proxy.
+    //     Sits behind Datadome bot detection, which fingerprints the TLS handshake (JA3) and
+    //     header order — so Node-side requests 403 even with valid cookies. Download from inside
+    //     the browser via page.evaluate(fetch(...)), which carries the established Datadome trust,
+    //     session cookies, and Referer for free.
     debug(`[${username}][${acctNum}] Downloading: ${targetFileName} from ${firstRow.pdfUrl.substring(0, 70)}...`);
+    const pageOrigin = new URL(page.url()).origin;
+    const pdfOrigin = new URL(firstRow.pdfUrl).origin;
+    const sameOrigin = pageOrigin === pdfOrigin;
+
     let buffer;
     try {
-        const response = await axios.get(firstRow.pdfUrl, {
-            responseType: 'arraybuffer',
-            timeout: 90000,
-            headers: {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                'Accept': 'application/pdf,application/octet-stream,*/*',
-            },
-        });
-        buffer = Buffer.from(response.data);
+        if (sameOrigin) {
+            const base64 = await page.evaluate(async (url) => {
+                const res = await fetch(url, { credentials: 'include' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const blob = await res.blob();
+                return await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                        const dataUrl = reader.result;
+                        const idx = dataUrl.indexOf(',');
+                        resolve(idx >= 0 ? dataUrl.slice(idx + 1) : '');
+                    };
+                    reader.onerror = () => reject(reader.error);
+                    reader.readAsDataURL(blob);
+                });
+            }, firstRow.pdfUrl);
+            buffer = Buffer.from(base64, 'base64');
+        } else {
+            // DataProse's server sends an incomplete certificate chain (missing intermediate CA),
+            // causing "unable to get local issuer certificate" in Node.js. Browsers cache intermediates
+            // so they don't hit this. We bypass TLS verification for this specific PDF download only.
+            const response = await axios.get(firstRow.pdfUrl, {
+                responseType: 'arraybuffer',
+                timeout: 90000,
+                headers: {
+                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+                    'Accept': 'application/pdf,application/octet-stream,*/*',
+                },
+                httpsAgent: new https.Agent({ rejectUnauthorized: false }),
+            });
+            buffer = Buffer.from(response.data);
+        }
     } catch (err) {
         debug(`[${username}][${acctNum}] PDF download error: ${err.message}`);
         throw err;

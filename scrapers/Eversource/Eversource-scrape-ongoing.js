@@ -1,10 +1,10 @@
 require("dotenv").config()
 const debug = require('debug')('ep-scraper:eversource');
+const fsPromise = require('fs').promises;
 const browserHelperClass = require("../../helpers/browserHelper");
 const {
     getCompanyNameFromFile,
     ensureFolderExists,
-    waitUntilFilesExist,
     ensureFileIsSavedWithCorrectName,
     deleteFilesWithoutPrefix,
     randomSleepDuration,
@@ -59,7 +59,7 @@ const EXCLUDED_WEBSITES = ["https://login.resourceadvisor.schneider-electric.com
 async function main() {
     browserHelper.__downloadPath = await ensureFolderExists(vendor);
 
-    const {uniqueAccounts} = await getAccounts(155, {dateThreshold: 1, EXCLUDED_WEBSITES});
+    const {uniqueAccounts} = await getAccounts(155, {EXCLUDED_WEBSITES});
     for (let account of uniqueAccounts) {
         const baseError = {
             utility_company_scraper_id: 45, // TODO update this ID
@@ -73,6 +73,12 @@ async function main() {
         try {
             await browserHelper.logIn(loginDetails);
             await handlePotential2FAPopUp(browserHelper.page);
+            // Force Chrome to treat application/pdf responses as downloads instead
+            // of rendering them in the built-in viewer. Without this, the i-doxs
+            // PDF response was being rendered in-tab and Chrome never fired a
+            // download event, so the file never landed in __downloadPath.
+            await browserHelper.forceDownloadResponses();
+            debug(`[${loginDetails.online_access_username}] forceDownloadResponses armed on main page`);
             await scrapeGlobalAccount(browserHelper.page, account);
         } catch (err) {
             await savePuppeteerError({...baseError, screenshots: browserHelper.screenshotLog}, err)
@@ -157,11 +163,50 @@ async function scrapeAccount(page, account) {
 
         debug(`[${loginDetails.online_access_username}][${account.accountNumber}] starting download ...`, billFileName);
 
-        await page.click(dashboardSelectors.downloadLastBillSelector);
+        // Observability: log any popup/new-tab Chrome opens during the click.
+        // If the PDF actually lands in a new tab (rather than the same tab),
+        // forceDownloadResponses won't apply to it and we'll see the popup
+        // here — that tells us to switch to captureNextPopupUrl + downloadUrlToFile.
+        const browser = await browserHelper.getBrowserInstance();
+        const popupLog = [];
+        const onTargetCreated = (t) => {
+            if (t.type() !== 'page') return;
+            const url = t.url() || '(empty)';
+            popupLog.push({url, time: Date.now()});
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}] popup target created: ${url}`);
+        };
+        browser.on('targetcreated', onTargetCreated);
 
-        await waitUntilFilesExist(browserHelper.__downloadPath, [dashboardSelectors.downloadedFileName]);
-        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] renaming file`, dashboardSelectors.downloadedFileName, 'to', billFileName);
-        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, dashboardSelectors.downloadedFileName);
+        const filesBefore = await fsPromise.readdir(browserHelper.__downloadPath);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] downloadPath=${browserHelper.__downloadPath} contents before click: ${filesBefore.join(', ') || '(empty)'}`);
+
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] arming expectDownload (120s)...`);
+        const downloadPromise = browserHelper.expectDownload(120000).catch(e => {
+            debug(`[${loginDetails.online_access_username}][${account.accountNumber}] expectDownload settled with error: ${e.message}`);
+            return null;
+        });
+
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] clicking download button (${dashboardSelectors.downloadLastBillSelector})...`);
+        await page.click(dashboardSelectors.downloadLastBillSelector);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] click dispatched, waiting for native download event...`);
+
+        const suggestedFilename = await downloadPromise;
+        browser.off('targetcreated', onTargetCreated);
+
+        const filesAfter = await fsPromise.readdir(browserHelper.__downloadPath);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] downloadPath contents after wait: ${filesAfter.join(', ') || '(empty)'}`);
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] popups observed during download: ${JSON.stringify(popupLog)}`);
+
+        if (!suggestedFilename) {
+            throw new Error(
+                `Download never completed for account ${account.accountNumber}. ` +
+                `dirContents=[${filesAfter.join(',') || '(empty)'}] popups=${JSON.stringify(popupLog)}`
+            );
+        }
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] download finished, suggestedFilename=${suggestedFilename}`);
+
+        debug(`[${loginDetails.online_access_username}][${account.accountNumber}] renaming ${suggestedFilename} -> ${billFileName}`);
+        await ensureFileIsSavedWithCorrectName(browserHelper.__downloadPath, billFileName, suggestedFilename);
         debug(`[${loginDetails.online_access_username}][${account.accountNumber}] Bill downloaded...`, billFileName);
 
     } catch (e) {

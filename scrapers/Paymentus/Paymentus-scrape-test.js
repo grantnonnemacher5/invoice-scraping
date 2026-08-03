@@ -74,10 +74,25 @@ const customPuppeteerLaunchOptions = {
     __debug: debug,
     __requiresStealth: true,
     __requiresRecaptchaSolver: true,
+    __useRebrowser: true,          // close Runtime.Enable CDP leak (Datadome / reCAPTCHA v3 scoring)
+    __useDefaultUserAgent: true,   // keep stealth's consistent UA instead of a random per-username one
     defaultNavigationTimeout: 90 * 1000,
     defaultTimeout: 120 * 1000,
     headless: false,
 };
+
+// Common real desktop viewports — picked at random per session (see ongoing scraper).
+const VIEWPORTS = [
+    { width: 1920, height: 1080 },
+    { width: 1536, height: 864 },
+    { width: 1680, height: 1050 },
+    { width: 1600, height: 900 },
+    { width: 1440, height: 900 },
+];
+function randomViewport() {
+    const v = VIEWPORTS[Math.floor(Math.random() * VIEWPORTS.length)];
+    return { ...v, deviceScaleFactor: 1 };
+}
 
 const browserHelper = new browserHelperClass(customPuppeteerLaunchOptions);
 
@@ -109,7 +124,7 @@ async function main() {
 
             try {
                 await browserHelper.getPage();
-                await browserHelper.page.setViewport({ width: 1920, height: 1000, deviceScaleFactor: 2 });
+                await browserHelper.page.setViewport(randomViewport());
 
                 const loginDetails = {
                     loginUrl,
@@ -147,7 +162,7 @@ async function scrapeLoginSession(page, loginAccount, loginUrl) {
     const { online_access_username, acct_nums } = loginAccount;
 
     await page.waitForSelector('.accountItem', { timeout: 30000 });
-    await randomSleepDuration(debug, 2, 3);
+    await randomSleepDuration(debug, 2, 5);
 
     const accountCards = await page.evaluate(() => {
         const cards = Array.from(document.querySelectorAll('.accountItem'));
@@ -183,7 +198,7 @@ async function scrapeLoginSession(page, loginAccount, loginUrl) {
         }
 
         await navigateToLanding(page, loginUrl, online_access_username);
-        await randomSleepDuration(debug, 3, 5);
+        await randomSleepDuration(debug, 4, 8);
     }
 }
 
@@ -201,7 +216,7 @@ async function processAccountCard(page, cardIdx, acctNum, username) {
     }, cardIdx);
 
     await page.waitForSelector('tbody tr td', { timeout: 30000 });
-    await randomSleepDuration(debug, 2, 3);
+    await randomSleepDuration(debug, 2, 5);
 
     await downloadMostRecentBill(page, acctNum, username);
 }

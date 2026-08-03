@@ -57,7 +57,7 @@ let loginDetails = {
 
 const dashboardSelectors = {
     firstInvoiceSelector: '.ic-table tbody tr',
-    viewBillSelector: 'a.primary-action',
+    viewBillSelector: 'a.primary-action,a.item-first',
     invoiceInfoSpanSelector: '.description.atc_node'
 }
 
@@ -133,7 +133,7 @@ async function scrapeGlobalAccount(page, account) {
     debug(`[${account.online_access_username}]: invoiceDate: ${invoiceDate}`);
     const billFileName = `${vendor}_${fileName}.pdf`;
     try {
-        // The View link (a.primary-action) opens a modal with an embedded PDF preview —
+        // The View link (a.primary-action,a.item-first) opens a modal with an embedded PDF preview —
         // it does NOT trigger a browser download. The link href contains the direct pdf.aspx
         // URL with a session-scoped LCT token. We fetch it inside the page context so the
         // browser's session cookies are included automatically, then write the buffer to disk.
@@ -156,6 +156,13 @@ async function scrapeGlobalAccount(page, account) {
         const buffer = Buffer.from(base64, 'base64');
         if (!buffer || buffer.length < 1000) {
             debug(`[${account.online_access_username}]: PDF buffer too small (${buffer?.length} bytes) — skipping`);
+            return;
+        }
+
+        // InvoiceCloud serves an HTML page (login/error) when the bill is unavailable.
+        // Real PDFs always start with "%PDF-"; skip anything that doesn't.
+        if (buffer.slice(0, 5).toString('ascii') !== '%PDF-') {
+            debug(`[${account.online_access_username}]: Response is not a PDF (likely HTML — bill unavailable) — skipping`);
             return;
         }
 
